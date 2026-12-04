@@ -185,11 +185,20 @@ The API key is full admin over the VPN, because headscale keys have no scopes.
 - Session cookies are not port-specific; `Sec-Fetch-Site: same-site`
   (another localhost port) is refused for that reason.
 
+**Browser check** (`scripts/browser-check.sh`, module `test/browser`):
+headless Chrome (`chromedp/headless-shell`, pinned) shares the network
+namespace of an offline container running headscale and the built
+hsadmin-desk, so it reaches the UI on 127.0.0.1:47800. 27 checks pass:
+setup errors and redirect, SSE live update of a node added on the server
+(~4 s), row flash, out-of-band counts, search and filters, hx-boost
+navigation, SSE reconnect, no key in the page, session and one-time link,
+and no CSP violations (the check proves it detects one). The driver pins
+chromedp v0.11.2 (v0.24 changed the API); its stderr warnings about unknown
+`IPAddressSpace` values come from the newer Chrome and are harmless.
+
 **Open in phase 1:**
-1. Try the UI in real browsers (Windows Edge/Chrome, Firefox, Safari): SSE
-   swaps, the out-of-band counts, the row flash, hx-boost navigation, and
-   that the CSP reports no violations. Only the server side is tested.
-2. First CI run on GitHub (workflow untested so far).
+1. First CI run on GitHub (workflow untested so far; needs a push).
+2. Manual look on Windows (Edge) and macOS (Safari); Chrome is covered.
 3. Bootstrap Icons are not vendored yet (no icons used so far).
 4. Not done: a password-encrypted fallback when no OS keyring exists
    (headless Linux). `HSADMIN_DESK_API_KEY` works meanwhile.

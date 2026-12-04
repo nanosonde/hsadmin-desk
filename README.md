@@ -64,6 +64,7 @@ scripts/build.sh                 # tests + binaries for all platforms in dist/
 scripts/go.sh test ./...         # unit tests
 scripts/fetch-headscale.sh       # official headscale binary, checksum verified
 scripts/integration.sh           # integration tests (offline container)
+scripts/browser-check.sh         # headless Chrome through the real UI (offline)
 scripts/vendor.sh --check        # verify the vendored frontend files
 ```
 

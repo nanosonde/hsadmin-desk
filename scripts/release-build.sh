@@ -2,11 +2,17 @@
 # Cross-compiles hsadmin-desk for every release target and collects the
 # third-party licenses. Runs inside the Go build container (see Dockerfile).
 #
-# Usage: scripts/release-build.sh <version> <output dir>
+# Usage: scripts/release-build.sh <version> <output dir> [<source commit>]
 set -eu
 
 VERSION="$1"
 OUT="$2"
+COMMIT="${3:-unknown}"
+SERIES=$(sed -n 's/^const SupportedSeries = "\(.*\)"$/\1/p' internal/headscale/client.go)
+if [ -z "$SERIES" ]; then
+	echo "release-build: SupportedSeries not found in internal/headscale/client.go" >&2
+	exit 1
+fi
 TARGETS="windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64"
 export CGO_ENABLED=0
 
@@ -62,6 +68,16 @@ lic="$OUT/THIRD_PARTY_LICENSES.txt"
 } > "$lic"
 rm -f "$mods"
 
+# What went into this build; the release notes compare it with the previous release.
+cat > "$OUT/build-info.env" <<INFO
+HSADMIN_DESK_VERSION=$VERSION
+SOURCE_COMMIT=$COMMIT
+GO_VERSION=$(go env GOVERSION)
+HEADSCALE_SERIES=$SERIES
+BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+INFO
+cat "$OUT/build-info.env"
+
 cd "$OUT"
-sha256sum hsadmin-desk_* THIRD_PARTY_LICENSES.txt > SHA256SUMS
+sha256sum hsadmin-desk_* THIRD_PARTY_LICENSES.txt build-info.env > SHA256SUMS
 cat SHA256SUMS

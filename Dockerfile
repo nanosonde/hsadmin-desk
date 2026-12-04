@@ -10,7 +10,8 @@ RUN cd web/static/vendor && sha256sum -c SHA256SUMS >/dev/null
 RUN unformatted=$(gofmt -l .) && [ -z "$unformatted" ] || { echo "not gofmt'ed: $unformatted"; exit 1; }
 RUN go vet ./... && go vet -tags integration ./... && go test -count=1 ./...
 ARG VERSION=dev
-RUN scripts/release-build.sh "$VERSION" /out
+ARG COMMIT=unknown
+RUN scripts/release-build.sh "$VERSION" /out "$COMMIT"
 
 FROM scratch AS dist
 COPY --from=build /out/ /

@@ -1,5 +1,5 @@
 // Package headscale is a small client for headscale's v1 REST API.
-// It supports headscale 0.29.x; see CheckSupported.
+// It supports one headscale release series; see SupportedSeries.
 package headscale
 
 import (
@@ -196,20 +196,25 @@ func IsLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// SupportedSeries is the headscale release series this build supports.
+// The release workflow reads it from this line; keep the format.
+const SupportedSeries = "0.29"
+
 // CheckSupported returns an error unless v is a headscale release this
-// version of hsadmin-desk supports (0.29.x).
+// version of hsadmin-desk supports (SupportedSeries).
 func CheckSupported(v Version) error {
+	wantMajor, wantMinor, _ := majorMinor(SupportedSeries)
 	major, minor, ok := majorMinor(v.Version)
 	if !ok {
-		return fmt.Errorf("headscale reports version %q, which hsadmin-desk cannot interpret; supported is 0.29.x", v.Version)
+		return fmt.Errorf("headscale reports version %q, which hsadmin-desk cannot interpret; supported is %s.x", v.Version, SupportedSeries)
 	}
-	if major == 0 && minor == 29 {
+	if major == wantMajor && minor == wantMinor {
 		return nil
 	}
-	if major == 0 && minor < 29 {
-		return fmt.Errorf("headscale %s is too old: hsadmin-desk needs 0.29.x", v.Version)
+	if major < wantMajor || (major == wantMajor && minor < wantMinor) {
+		return fmt.Errorf("headscale %s is too old: hsadmin-desk needs %s.x", v.Version, SupportedSeries)
 	}
-	return fmt.Errorf("headscale %s is not supported yet: this hsadmin-desk supports 0.29.x (0.30 replaced the API)", v.Version)
+	return fmt.Errorf("headscale %s is not supported yet: this hsadmin-desk supports %s.x (0.30 replaced the API)", v.Version, SupportedSeries)
 }
 
 func majorMinor(s string) (int, int, bool) {

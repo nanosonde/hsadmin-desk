@@ -202,6 +202,15 @@ local history was SHA-1 and was converted with `git fast-export | git
 fast-import` before the first push. CI is green since the first push
 (build + browser check ~3 min, integration ~35 s).
 
+**Release process** (same as immuowrt): manual workflow `release.yml`
+(inputs `headscale_version`, `browser_check`, `publish_release`); tag
+`hsadmin-desk-<YYYYMMDD>-<sha7>` created by `gh release create --target`;
+notes = component table + `scripts/release-notes.sh` (commits since the
+previous `hsadmin-desk-*` tag, grouped feat/fix/other, plus headscale
+series and Go version changes read from the previous release's
+`build-info.env`). The supported series lives in
+`headscale.SupportedSeries`; `release-build.sh` reads it from that line.
+
 **Open in phase 1:**
 1. Manual look on Windows (Edge) and macOS (Safari); Chrome is covered.
 2. Bootstrap Icons are not vendored yet (no icons used so far).

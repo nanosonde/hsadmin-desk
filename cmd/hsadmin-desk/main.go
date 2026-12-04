@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -37,7 +38,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Println("hsadmin-desk", version)
+		fmt.Printf("hsadmin-desk %s (headscale %s.x, %s)\n", version, headscale.SupportedSeries, runtime.Version())
 		return
 	}
 	if err := run(*listen, *configDir, *noBrowser, *poll); err != nil {

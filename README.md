@@ -55,6 +55,32 @@ The API key gives full control over the tailnet, so hsadmin-desk:
 Use API keys that expire after 90 days or less; hsadmin-desk warns 14 days
 before the key expires.
 
+## Releases
+
+Download a release from the
+[Releases page](https://github.com/nanosonde/hsadmin-desk/releases) and check
+it against `SHA256SUMS`:
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+The binaries are not code-signed. Windows SmartScreen may ask for
+confirmation (**More info → Run anyway**). On macOS, run
+`xattr -d com.apple.quarantine hsadmin-desk_*_darwin_arm64` and
+`chmod +x` on it once.
+
+Releases are made by the manually triggered GitHub Actions workflow
+**Release** ([.github/workflows/release.yml](.github/workflows/release.yml)):
+
+| Input | Default | Meaning |
+|---|---|---|
+| `headscale_version` | `0.29.8` | headscale release the integration and browser tests run against. It must be in the supported series. |
+| `browser_check` | `true` | Drives the built program with headless Chrome before publishing (see [scripts/browser-check.sh](scripts/browser-check.sh)). |
+| `publish_release` | `true` | Creates a GitHub Release `hsadmin-desk-<date>-<commit>` with all binaries, `SHA256SUMS`, `THIRD_PARTY_LICENSES.txt` and `build-info.env`. Its notes list the commits since the previous release, plus changes of the supported headscale series and the Go version. |
+
+With `publish_release` off, the files are only kept as a workflow artifact.
+
 ## Build
 
 Go doesn't need to be installed; everything runs in a pinned Go container.

@@ -196,9 +196,14 @@ and no CSP violations (the check proves it detects one). The driver pins
 chromedp v0.11.2 (v0.24 changed the API); its stderr warnings about unknown
 `IPAddressSpace` values come from the newer Chrome and are harmless.
 
+**Repository:** github.com/nanosonde/hsadmin-desk (public) uses the
+**SHA-256 object format**. Local clones must be SHA-256 too; the first
+local history was SHA-1 and was converted with `git fast-export | git
+fast-import` before the first push. CI is green since the first push
+(build + browser check ~3 min, integration ~35 s).
+
 **Open in phase 1:**
-1. First CI run on GitHub (workflow untested so far; needs a push).
-2. Manual look on Windows (Edge) and macOS (Safari); Chrome is covered.
-3. Bootstrap Icons are not vendored yet (no icons used so far).
-4. Not done: a password-encrypted fallback when no OS keyring exists
+1. Manual look on Windows (Edge) and macOS (Safari); Chrome is covered.
+2. Bootstrap Icons are not vendored yet (no icons used so far).
+3. Not done: a password-encrypted fallback when no OS keyring exists
    (headless Linux). `HSADMIN_DESK_API_KEY` works meanwhile.

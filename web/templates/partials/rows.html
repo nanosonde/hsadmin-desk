@@ -1,0 +1,20 @@
+{{define "counts"}}{{.Total}} {{if eq .Total 1}}machine{{else}}machines{{end}} · {{.Online}} online{{if or .Filter.Q .Filter.State}} · {{len .Rows}} shown{{end}}{{end}}
+
+{{define "rows"}}
+{{- range .Rows}}
+<tr id="node-{{.ID}}"{{if .Flash}} class="flash"{{end}}>
+  <td><strong>{{.Name}}</strong>{{if ne .HostName .Name}}<div class="sub">{{.HostName}}</div>{{end}}</td>
+  <td>{{if .User}}{{.User}}{{else}}<span class="text-body-secondary">(tagged)</span>{{end}}</td>
+  <td class="mono">{{.IPv4}}{{if .IPv6}}<div class="sub">{{.IPv6}}</div>{{end}}</td>
+  <td>{{range .Tags}}<span class="chip">{{.}}</span>{{end}}</td>
+  <td class="mono small">{{range .Routes}}<div>{{.Label}} {{if .Approved}}<span class="text-success">approved</span>{{else}}<span class="text-warning-emphasis">pending</span>{{end}}</div>{{else}}<span class="text-body-secondary">—</span>{{end}}</td>
+  <td><span class="state"><span class="dot {{if .Online}}dot-on{{else}}dot-off{{end}}" aria-hidden="true"></span>{{.Status}}</span></td>
+  <td class="nowrap {{.ExpiryClass}}">{{.Expiry}}</td>
+</tr>
+{{- else}}
+<tr><td colspan="7" class="empty">{{if .Total}}No machine matches the filter.{{else if .Configured}}No machines yet, or headscale is not reachable.{{else}}Not connected to headscale.{{end}}</td></tr>
+{{- end}}
+{{- if .OOB}}
+<template><span id="counts" hx-swap-oob="true">{{template "counts" .}}</span></template>
+{{- end}}
+{{end}}

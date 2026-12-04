@@ -1,0 +1,195 @@
+# hsadmin-desk: plan and decisions
+
+Status: phase 1 started 2026-12-04. This file records what was decided and why,
+so work can continue without the original conversation.
+
+## Goal
+
+A **single-file desktop admin tool for headscale** for a homelab or family setup.
+Windows is the main target; macOS and Linux are also built. It makes **ACL
+editing easy through the API**, shows **live status**, and needs **no Node.js
+(not even at build time), no server-side UI and no Docker at runtime**.
+
+It talks to a headscale server, usually the companion project
+[immuowrt](../../immuowrt), an immutable OpenWrt-based headscale appliance.
+
+## Why build our own (evaluated 2026-12-04)
+
+- **headscale-admin** (GoodiesHQ, GPL-3.0): barely maintained, with no
+  headscale 0.29 support (PR #103 open since 2026-07). Built for 0.28.
+- **Headplane** (MIT): alive and good, but a Node.js server app (React Router
+  SSR + SQLite), officially Docker or Linux only.
+- **MunMunMiao/headscale-ui**: static and targets 0.29, but has **no license**,
+  so it can't be used or redistributed.
+- The NetBird alternative was dropped: the user stays on headscale.
+
+## Scope of v1
+
+- **Machines:** list, search, rename, tags, expire, delete, approve routes and
+  exit nodes, register pending devices.
+- **Users:** create, rename, delete, see group membership.
+- **Pre-auth keys:** create (reusable or ephemeral, tags, expiry), list,
+  expire, plus a ready-made `tailscale up` command.
+- **ACL editor:** structured tabs (Groups, Tag owners, Hosts, Rules/grants,
+  SSH, Auto-approvers) and a raw HuJSON editor. Saving goes through headscale's
+  policy check, a diff, an optimistic lock, then the history.
+- **Live view:** online/offline, last seen, pending devices, upcoming key
+  expiry.
+- **Languages and modes:** German first, plus English; light and dark mode.
+
+**Not in v1:** OIDC, editing headscale's DNS or config, browser SSH, agents,
+iPhone, and anything running on the appliance.
+
+## Architecture
+
+```
+Browser ──http://127.0.0.1:47800──▶ hsadmin-desk (Go, one binary) ──HTTPS + API key──▶ headscale /api/v1
+          htmx pages + SSE              templates, policy logic,
+                                        key in the OS keyring
+```
+
+The architecture is modelled on brutella/hkknx, a closed-source Go app; only
+the ideas are reused, none of its code:
+
+- Go, `CGO_ENABLED=0`, `-trimpath`, one static binary per platform.
+- `html/template` layouts and partials embedded with `go:embed`. The router is
+  Go 1.22+ `net/http` patterns (chi was planned; stdlib is enough so far).
+- **htmx 2** for interactivity:
+  - `hx-boost` for navigation;
+  - `hx-trigger="load, every Ns"` for polling;
+  - the **SSE extension** for live push;
+  - `hx-swap-oob` to update several fragments at once.
+- **Bootstrap 5.3** with `data-bs-theme` dark mode, and Bootstrap Icons.
+- **CodeMirror 5** (prebuilt files, no bundler) for the raw editor, and
+  Sortable.js for reordering rules.
+- go-i18n with `de` and `en`.
+- Frontend files are **vendored and pinned**. `scripts/vendor.sh` downloads
+  them from the npm registry, checks the sha512 integrity value, and records
+  sha256 sums in `web/static/vendor/SHA256SUMS`.
+- **Local state as plain files, not bbolt:**
+  - `config.json`;
+  - `policy-history/<UTC>_<hash>.hujson` plus a `.json` with metadata;
+  - files are written atomically, and the newest 200 versions are kept;
+  - SQLite (`modernc`) only if real queries are ever needed.
+
+## Security model
+
+The API key is full admin over the VPN, because headscale keys have no scopes.
+
+1. Listen on loopback only. Anything else is refused.
+2. One-time launch token in the URL, which becomes a session cookie
+   (HttpOnly, SameSite=Strict).
+3. `Host` and `Origin` checks and `Sec-Fetch-Site` checks against DNS
+   rebinding and CSRF.
+4. A second start of the exe reads `instance.json` (0600, containing a control
+   secret), asks the running instance for a fresh one-time token and opens the
+   browser.
+5. The API key lives in the OS keyring (`zalando/go-keyring`) and never
+   reaches the browser. `HSADMIN_DESK_API_KEY` is a read-only override for
+   headless use and tests. Fallback planned: a password-encrypted file.
+6. Warn when the API key expires soon; suggest keys of 90 days or less.
+7. TLS is verified against the system trust store, with no "insecure" option.
+   Plain http only for loopback servers (SSH tunnel).
+8. No auto-update, at most a notice. Releases ship `SHA256SUMS`.
+9. Strict CSP: no inline scripts or styles, no `unsafe-eval`. htmx is
+   configured with `allowEval:false` and `includeIndicatorStyles:false`.
+
+## headscale API facts (measured against the official v0.29.8 binary)
+
+- `/health` → `{"status":"pass"}`; `/version` → `{"version":"v0.29.8","commit":…}`.
+  Neither needs auth.
+- REST endpoints:
+  - `GET /api/v1/node` → `{"nodes":[…]}`;
+  - `GET /api/v1/user` → `{"users":[…]}`;
+  - `GET /api/v1/apikey` → `{"apiKeys":[…]}`;
+  - all use `Authorization: Bearer <key>`.
+- **IDs are JSON strings** ("1").
+- A node's `expiry` of `0001-01-01T00:00:00Z` means "never"; `lastSeen` may be
+  `null`.
+- Node fields include: `online`, `tags`, `approvedRoutes`, `availableRoutes`,
+  `subnetRoutes`, `givenName`, `registerMethod`. There is no OS or client
+  version in v1.
+- **API key format:** `hskey-api-<prefix>-<secret>`. The list shows
+  `hskey-api-<prefix>-***`, so match by prefix to find our key's expiry.
+- `GET /api/v1/policy` → `{"policy":"<json string>","updatedAt":…}`. It returns
+  **500 when no policy has been set yet**, so handle that in phase 3.
+- **Pending registrations are not listed** by the v1 API. The "device wants to
+  join" banner needs another approach (CLI-equivalent endpoint to be
+  researched in phase 2).
+- **Test fixtures:**
+  - `headscale debug create-node --name X --user U --key hskey-authreq-<24 alnum chars> [-r CIDR]`
+    creates a pending node;
+  - `headscale auth register --auth-id <same> --user U` registers it;
+  - the auth ID must be exactly 38 characters.
+- headscale won't start without at least one DERP region. For tests, use a
+  dummy `derp.paths` file (see `test/integration`).
+- **headscale 0.30 removes gRPC and replaces the v1 REST API** (Huma, OpenAPI
+  3.1 at `/api/v1/openapi.yaml`; juanfont/headscale#3324). Until it's
+  supported, `CheckSupported` refuses anything but 0.29.x. Support for 0.30 is
+  phase 5, with a client generated by `oapi-codegen`.
+
+## Changes needed on the appliance (immuowrt): not done yet
+
+1. Set `policy.mode: database` (today it's `file`). The API can't change the
+   policy otherwise. Import the existing file once with
+   `headscale policy set -f …`.
+2. Pin headscale to 0.29.x until hsadmin-desk supports 0.30.
+3. When moving to 0.30, remove `grpc_listen_addr` and `grpc_allow_insecure`
+   from the config template.
+
+## Phases
+
+| Phase | Content |
+|---|---|
+| **1** (nearly done) | Skeleton: launcher (loopback, token, browser, single instance), first-run setup (URL + key into keyring), 0.29 client, layout, **machine list with live status (SSE)**, Docker-based build, CI cross-builds, integration tests against real headscale 0.29.8 |
+| 2 | Actions on machines, users, pre-auth keys and routes; pending-device approval |
+| 3a | Raw ACL editor: check, diff, optimistic lock, save, history, rollback |
+| 3b | Structured ACL tabs with suggestions; comment-preserving edits via `tailscale/hujson` |
+| 4 | German and English, dark mode, polish, key-expiry warnings, release workflow, docs |
+| 5 | headscale 0.30 client (OpenAPI-generated) and version detection |
+
+## Phase 1: status (2026-12-04, second session)
+
+**Done and committed:**
+- `go.mod` (Go 1.27) and `scripts/go.sh` (pinned container, caches in
+  `~/.cache/hsadmin-desk-go`, `GO_NETWORK=none` for offline runs);
+- `internal/live`: poller (nodes, API keys, version check once per source),
+  per-node hash without `lastSeen`, change marks for the row flash,
+  generation counter, buffered subscriber channels;
+- `internal/server`: routes `/auth`, `/`, `/setup`, `/machines`,
+  `/machines/rows`, `/events`, `/static/`, `/__hsd/ping`, `/__hsd/launch`;
+  security middleware, setup
+  flow, machine list with filter and out-of-band counts, SSE (`status`,
+  `machines`, re-sent every 30 s);
+- `internal/launcher`: `instance.json`, second-start handoff, browser
+  opening, "press Enter" on Windows errors;
+- `cmd/hsadmin-desk` with `-listen`, `-config-dir`, `-no-browser`, `-poll`,
+  `-version`;
+- templates and `app.css` after the mockup's Machines screen (only the
+  Machines and Connection pages exist so far);
+- unit tests for every package except `config`, `atomicfile` and `secret`;
+- `test/integration` against the real headscale 0.29.8 (`scripts/integration.sh`,
+  container with `--network none`; the minimal headscale config incl. the
+  dummy DERP map lives in the test);
+- `Dockerfile` + `scripts/build.sh` + `scripts/release-build.sh` (gofmt, vet,
+  tests, six targets, `SHA256SUMS`, `THIRD_PARTY_LICENSES.txt`);
+- `.github/workflows/ci.yml`; README, CHANGELOG, LICENSE.
+
+**Notes from this session:**
+- htmx swaps the rows into `<tbody>`; the counts travel as
+  `<template><span id="counts" hx-swap-oob="true">`, because a bare
+  non-table element next to `<tr>` is dropped by the HTML parser.
+- htmx does not swap 4xx answers, so setup errors are rendered with 200.
+- The headscale CLI lists a node with zero expiry as "expired: yes"; the API
+  value `0001-01-01` is still treated as "never" (as measured).
+- Session cookies are not port-specific; `Sec-Fetch-Site: same-site`
+  (another localhost port) is refused for that reason.
+
+**Open in phase 1:**
+1. Try the UI in real browsers (Windows Edge/Chrome, Firefox, Safari): SSE
+   swaps, the out-of-band counts, the row flash, hx-boost navigation, and
+   that the CSP reports no violations. Only the server side is tested.
+2. First CI run on GitHub (workflow untested so far).
+3. Bootstrap Icons are not vendored yet (no icons used so far).
+4. Not done: a password-encrypted fallback when no OS keyring exists
+   (headless Linux). `HSADMIN_DESK_API_KEY` works meanwhile.

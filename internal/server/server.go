@@ -1,0 +1,247 @@
+// Package server is hsadmin-desk's local web UI: htmx pages served to the
+// browser on loopback, backed by the headscale API.
+package server
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"sync"
+	"time"
+
+	"github.com/nanosonde/hsadmin-desk/internal/config"
+	"github.com/nanosonde/hsadmin-desk/internal/headscale"
+	"github.com/nanosonde/hsadmin-desk/internal/live"
+	"github.com/nanosonde/hsadmin-desk/internal/secret"
+	"github.com/nanosonde/hsadmin-desk/web"
+)
+
+// Options configures a Server.
+type Options struct {
+	// ListenAddr is the address the listener is bound to, e.g. 127.0.0.1:47800.
+	ListenAddr string
+	ConfigDir  string
+	Secrets    secret.Store
+	Poller     *live.Poller
+	// PollInterval is shown to the user; the poller owns the real ticker.
+	PollInterval time.Duration
+	// HTTPClient talks to headscale; nil means headscale.NewHTTPClient().
+	HTTPClient *http.Client
+	// ControlSecret authorizes POST /__hsd/launch (see instance.json).
+	ControlSecret string
+	Logger        *slog.Logger
+	Now           func() time.Time
+}
+
+// Server holds the UI state. Create it with New.
+type Server struct {
+	listenAddr    string
+	configDir     string
+	secrets       secret.Store
+	poller        *live.Poller
+	pollInterval  time.Duration
+	hc            *http.Client
+	controlSecret string
+	log           *slog.Logger
+	now           func() time.Time
+
+	pages        map[string]*template.Template
+	partials     *template.Template
+	allowedHosts map[string]bool
+	handler      http.Handler
+
+	mu       sync.Mutex
+	tokens   map[string]time.Time
+	sessions map[string]struct{}
+	server   *url.URL // configured headscale base URL, nil if none
+}
+
+// New builds the server and its routes.
+func New(o Options) (*Server, error) {
+	if o.Poller == nil || o.Secrets == nil {
+		return nil, errors.New("server: Poller and Secrets are required")
+	}
+	s := &Server{
+		listenAddr:    o.ListenAddr,
+		configDir:     o.ConfigDir,
+		secrets:       o.Secrets,
+		poller:        o.Poller,
+		pollInterval:  o.PollInterval,
+		hc:            o.HTTPClient,
+		controlSecret: o.ControlSecret,
+		log:           o.Logger,
+		now:           o.Now,
+		allowedHosts:  allowedHostsFor(o.ListenAddr),
+		tokens:        map[string]time.Time{},
+		sessions:      map[string]struct{}{},
+	}
+	if s.hc == nil {
+		s.hc = headscale.NewHTTPClient()
+	}
+	if s.log == nil {
+		s.log = slog.Default()
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	if s.pollInterval == 0 {
+		s.pollInterval = 5 * time.Second
+	}
+	if err := s.parseTemplates(); err != nil {
+		return nil, err
+	}
+
+	static, err := fs.Sub(web.FS, "static")
+	if err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	mux.HandleFunc("GET /auth", s.handleAuth)
+	mux.HandleFunc("GET /__hsd/ping", s.handlePing)
+	mux.HandleFunc("POST /__hsd/launch", s.handleLaunch)
+	mux.HandleFunc("GET /{$}", s.handleRoot)
+	mux.HandleFunc("GET /setup", s.handleSetupForm)
+	mux.HandleFunc("POST /setup", s.handleSetup)
+	mux.HandleFunc("GET /machines", s.handleMachines)
+	mux.HandleFunc("GET /machines/rows", s.handleMachineRows)
+	mux.HandleFunc("GET /events", s.handleEvents)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		s.renderMessage(w, http.StatusNotFound, "Not found", "This page does not exist.")
+	})
+	s.handler = s.secure(mux)
+	return s, nil
+}
+
+// Handler returns the HTTP handler with all security checks applied.
+func (s *Server) Handler() http.Handler { return s.handler }
+
+// Connect loads the saved server and API key and starts polling. Without a
+// saved configuration the UI starts in setup.
+func (s *Server) Connect() error {
+	cfg, err := config.Load(s.configDir)
+	if err != nil {
+		return err
+	}
+	if cfg.Server == "" {
+		return nil
+	}
+	u, err := headscale.NormalizeServerURL(cfg.Server)
+	if err != nil {
+		return fmt.Errorf("saved server address: %w", err)
+	}
+	key, err := s.secrets.Get(u.String())
+	if errors.Is(err, secret.ErrNotFound) {
+		s.log.Info("no API key stored; setup needed", "server", u.String())
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.use(u, key)
+	return nil
+}
+
+func (s *Server) use(u *url.URL, key string) {
+	s.mu.Lock()
+	s.server = u
+	s.mu.Unlock()
+	s.poller.SetSource(headscale.New(u, key, s.hc))
+}
+
+func (s *Server) configuredServer() *url.URL {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.server
+}
+
+func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
+	if s.configuredServer() == nil {
+		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/machines", http.StatusSeeOther)
+}
+
+// --- rendering ---
+
+func (s *Server) parseTemplates() error {
+	base, err := template.New("").ParseFS(web.FS, "templates/layout.html", "templates/partials/*.html")
+	if err != nil {
+		return fmt.Errorf("parse templates: %w", err)
+	}
+	s.partials = base
+	s.pages = map[string]*template.Template{}
+	for _, p := range []string{"machines", "setup", "message"} {
+		t, err := base.Clone()
+		if err == nil {
+			_, err = t.ParseFS(web.FS, "templates/"+p+".html")
+		}
+		if err != nil {
+			return fmt.Errorf("parse template %s: %w", p, err)
+		}
+		s.pages[p] = t
+	}
+	return nil
+}
+
+// pageData is what the layout and every page template receive.
+type pageData struct {
+	Title    string
+	Nav      string
+	Live     bool
+	Status   statusView
+	Machines machinesView
+	Setup    setupView
+	Message  string
+	// PollEvery describes the poll interval, e.g. "5 s".
+	PollEvery string
+}
+
+func (s *Server) renderPage(w http.ResponseWriter, code int, page string, d pageData) {
+	var buf bytes.Buffer
+	if err := s.pages[page].ExecuteTemplate(&buf, "layout", d); err != nil {
+		s.log.Error("render page", "page", page, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	writeHTML(w, code, buf.Bytes())
+}
+
+func (s *Server) renderPartial(w http.ResponseWriter, name string, data any) {
+	b, err := s.partial(name, data)
+	if err != nil {
+		s.log.Error("render partial", "name", name, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	writeHTML(w, http.StatusOK, b)
+}
+
+func (s *Server) partial(name string, data any) ([]byte, error) {
+	var buf bytes.Buffer
+	err := s.partials.ExecuteTemplate(&buf, name, data)
+	return buf.Bytes(), err
+}
+
+func (s *Server) renderMessage(w http.ResponseWriter, code int, title, msg string) {
+	s.renderPage(w, code, "message", pageData{Title: title, Message: msg, Status: s.statusView(s.poller.Snapshot())})
+}
+
+func writeHTML(w http.ResponseWriter, code int, b []byte) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_, _ = w.Write(b)
+}
+
+// checkCtx bounds the requests the setup form makes to headscale.
+func checkCtx(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.Context(), 20*time.Second)
+}

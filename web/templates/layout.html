@@ -1,0 +1,29 @@
+{{define "layout"}}<!doctype html>
+<html lang="en" data-bs-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
+<title>{{.Title}} · hsadmin-desk</title>
+<link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
+<link rel="stylesheet" href="/static/css/app.css">
+<script src="/static/vendor/htmx.min.js" defer></script>
+<script src="/static/vendor/htmx-sse.min.js" defer></script>
+</head>
+<body hx-boost="true">
+<div class="app"{{if .Live}} hx-ext="sse" sse-connect="/events"{{end}}>
+<header class="app-header">
+  <a class="app-brand" href="/">hsadmin-desk</a>
+  <nav class="app-nav" aria-label="Main">
+    <a href="/machines"{{if eq .Nav "machines"}} class="active" aria-current="page"{{end}}>Machines</a>
+    <a href="/setup"{{if eq .Nav "setup"}} class="active" aria-current="page"{{end}}>Connection</a>
+  </nav>
+  <div id="status" class="app-status" role="status"{{if .Live}} sse-swap="status"{{end}}>{{template "status" .Status}}</div>
+</header>
+<main class="app-main">
+{{template "content" .}}
+</main>
+</div>
+</body>
+</html>
+{{end}}

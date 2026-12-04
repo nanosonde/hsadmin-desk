@@ -1,0 +1,34 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Machines</h1>
+    <p class="page-sub"><span id="counts">{{template "counts" .Machines}}</span></p>
+  </div>
+  <form id="filters" class="filters" role="search" action="/machines" method="get"
+        hx-get="/machines/rows" hx-target="#rows" hx-trigger="input delay:250ms, search, change, submit" hx-sync="this:replace">
+    <label class="visually-hidden" for="q">Search machines</label>
+    <input id="q" name="q" type="search" class="form-control filter-search" placeholder="Search name, user, IP, tag…" value="{{.Machines.Filter.Q}}" autocomplete="off">
+    <div class="btn-group" role="group" aria-label="Show">
+      <input type="radio" class="btn-check" name="state" id="state-all" value=""{{if eq .Machines.Filter.State ""}} checked{{end}}>
+      <label class="btn btn-outline-primary" for="state-all">All</label>
+      <input type="radio" class="btn-check" name="state" id="state-online" value="online"{{if eq .Machines.Filter.State "online"}} checked{{end}}>
+      <label class="btn btn-outline-primary" for="state-online">Online</label>
+      <input type="radio" class="btn-check" name="state" id="state-offline" value="offline"{{if eq .Machines.Filter.State "offline"}} checked{{end}}>
+      <label class="btn btn-outline-primary" for="state-offline">Offline</label>
+    </div>
+  </form>
+</div>
+
+<div class="table-card">
+  <table class="table machines mb-0">
+    <thead>
+      <tr><th scope="col">Machine</th><th scope="col">User</th><th scope="col">Addresses</th><th scope="col">Tags</th><th scope="col">Routes</th><th scope="col">Status</th><th scope="col">Key expiry</th></tr>
+    </thead>
+    <tbody id="rows" hx-get="/machines/rows" hx-trigger="sse:machines" hx-include="#filters" hx-swap="innerHTML">
+{{template "rows" .Machines}}
+    </tbody>
+  </table>
+</div>
+
+<p class="live-note"><span class="dot dot-on dot-sm" aria-hidden="true"></span>Updates live. hsadmin-desk asks headscale for changes every {{.PollEvery}}.</p>
+{{end}}

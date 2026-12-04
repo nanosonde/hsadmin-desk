@@ -1,0 +1,166 @@
+/* hsadmin-desk styles on top of Bootstrap 5.3. Templates use classes only:
+   the Content-Security-Policy forbids inline styles. */
+
+:root {
+  --hsd-header-bg: #1f2328;
+  --hsd-header-fg: #c8ccd1;
+  --hsd-on: #198754;
+  --hsd-off: #adb5bd;
+  --hsd-bad: #dc3545;
+  --hsd-flash: #e8f7ee;
+  --hsd-chip-bg: #e7f1ff;
+  --hsd-chip-fg: #0a4fb4;
+}
+
+[data-bs-theme="dark"] {
+  --hsd-flash: #13301f;
+  --hsd-chip-bg: #0d2b52;
+  --hsd-chip-fg: #9ec5fe;
+}
+
+body {
+  background: var(--bs-tertiary-bg);
+}
+
+/* htmx: we turned off its injected indicator styles (CSP). */
+.htmx-indicator { opacity: 0; transition: opacity .2s ease-in; }
+.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { opacity: 1; }
+
+/* --- header --- */
+.app-header {
+  background: var(--hsd-header-bg);
+  color: var(--hsd-header-fg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 24px;
+}
+.app-brand {
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.05rem;
+  text-decoration: none;
+  margin-right: 12px;
+}
+.app-brand:hover { color: #fff; }
+.app-nav { display: flex; flex-wrap: wrap; gap: 2px; flex: 1 1 auto; }
+.app-nav a {
+  color: var(--hsd-header-fg);
+  text-decoration: none;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: .875rem;
+}
+.app-nav a:hover { color: #fff; }
+.app-nav a.active { background: #343a40; color: #fff; }
+.app-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: .8125rem;
+}
+.status-error { color: #ffb3b8; }
+.key-warning {
+  background: #664d03;
+  color: #fff3cd;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+/* --- page --- */
+.app-main {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.app-main h1 { font-size: 1.75rem; font-weight: 600; margin: 0; }
+.page-sub { color: var(--bs-secondary-color); font-size: .875rem; margin: 6px 0 0; }
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+.narrow { max-width: 640px; display: flex; flex-direction: column; gap: 16px; }
+.setup-form {
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 8px;
+  padding: 20px;
+}
+
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filter-search { width: 280px; }
+
+/* --- machine table --- */
+.table-card {
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 8px;
+  overflow-x: auto;
+}
+.machines { min-width: 980px; }
+.machines th {
+  font-size: .75rem;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--bs-secondary-color);
+  font-weight: 600;
+  padding: 10px 14px;
+}
+.machines td { padding: 12px 14px; font-size: .875rem; vertical-align: top; }
+.machines tr:last-child td { border-bottom: 0; }
+.machines .empty { text-align: center; color: var(--bs-secondary-color); padding: 32px; }
+.sub { color: var(--bs-secondary-color); font-size: .75rem; margin-top: 2px; }
+.mono { font-family: var(--bs-font-monospace); font-size: .8125rem; }
+.nowrap { white-space: nowrap; }
+.chip {
+  display: inline-block;
+  font-size: .75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--hsd-chip-bg);
+  color: var(--hsd-chip-fg);
+  margin: 0 4px 4px 0;
+  white-space: nowrap;
+}
+.state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+/* A row that changed recently fades from green to normal. */
+.machines tr.flash > td { animation: hsd-flash 4s ease-out; }
+@keyframes hsd-flash {
+  from { background-color: var(--hsd-flash); }
+  to { background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .machines tr.flash > td { animation: none; background-color: var(--hsd-flash); }
+}
+
+/* --- status dots --- */
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.dot-sm { width: 6px; height: 6px; }
+.dot-on { background: var(--hsd-on); }
+.app-header .dot-on { background: #3fb950; }
+.dot-off { background: var(--hsd-off); }
+.dot-bad { background: var(--hsd-bad); }
+
+.live-note {
+  margin: 0;
+  font-size: .75rem;
+  color: var(--bs-secondary-color);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

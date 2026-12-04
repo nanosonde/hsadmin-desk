@@ -1,0 +1,27 @@
+{{define "content"}}
+<div class="narrow">
+  <h1>Connect to headscale</h1>
+  <p class="page-sub">hsadmin-desk talks to your headscale server's API with an API key. The key is stored in {{.Setup.StoreName}} and never reaches the browser.</p>
+
+  {{with .Setup.Error}}<div class="alert alert-danger" role="alert">{{.}}</div>{{end}}
+
+  <form method="post" action="/setup" class="setup-form" hx-disabled-elt="find button">
+    <div class="mb-3">
+      <label class="form-label" for="server">Server address</label>
+      <input class="form-control" id="server" name="server" type="text" required value="{{.Setup.Server}}" placeholder="hs.example.net" autocomplete="url" spellcheck="false">
+      <div class="form-text">The address your Tailscale clients use as login server. https:// is required; plain http:// only for localhost (for example an SSH tunnel).</div>
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="api_key">API key</label>
+      <input class="form-control mono" id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false"{{if not (or .Setup.HasKey .Setup.KeyFromEnv)}} required{{end}} placeholder="hskey-api-…">
+      <div class="form-text">
+        {{- if .Setup.KeyFromEnv}}Leave empty to use the key from HSADMIN_DESK_API_KEY.
+        {{- else if .Setup.HasKey}}Leave empty to keep the stored key.
+        {{- end}}
+        Create one on the server with <code>headscale apikeys create --expiration 90d</code>. Short-lived keys limit the damage if one leaks.
+      </div>
+    </div>
+    <button class="btn btn-primary" type="submit">Check and connect</button>
+  </form>
+</div>
+{{end}}

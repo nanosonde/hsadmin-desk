@@ -1,9 +1,11 @@
 {{define "content"}}
+{{template "alerts" .}}
 <div class="page-head">
   <div>
     <h1>Machines</h1>
     <p class="page-sub"><span id="counts">{{template "counts" .Machines}}</span></p>
   </div>
+  <div class="head-actions">
   <form id="filters" class="filters" role="search" action="/machines" method="get"
         hx-get="/machines/rows" hx-target="#rows" hx-trigger="input delay:250ms, search, change, submit" hx-sync="this:replace">
     <label class="visually-hidden" for="q">Search machines</label>
@@ -17,6 +19,8 @@
       <label class="btn btn-outline-primary" for="state-offline">Offline</label>
     </div>
   </form>
+  <a class="btn btn-primary" href="/machines/register">Add device</a>
+  </div>
 </div>
 
 <div class="table-card">

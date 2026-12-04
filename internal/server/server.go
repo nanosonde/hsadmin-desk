@@ -59,7 +59,8 @@ type Server struct {
 	mu       sync.Mutex
 	tokens   map[string]time.Time
 	sessions map[string]struct{}
-	server   *url.URL // configured headscale base URL, nil if none
+	server   *url.URL          // configured headscale base URL, nil if none
+	hsClient *headscale.Client // client for server, nil if none
 }
 
 // New builds the server and its routes.
@@ -111,6 +112,17 @@ func New(o Options) (*Server, error) {
 	mux.HandleFunc("POST /setup", s.handleSetup)
 	mux.HandleFunc("GET /machines", s.handleMachines)
 	mux.HandleFunc("GET /machines/rows", s.handleMachineRows)
+	mux.HandleFunc("GET /machines/register", s.handleRegisterForm)
+	mux.HandleFunc("POST /machines/register", s.handleRegister)
+	mux.HandleFunc("GET /machines/{id}", s.handleMachine)
+	mux.HandleFunc("GET /machines/{id}/overview", s.handleMachineOverview)
+	mux.HandleFunc("POST /machines/{id}", s.handleMachineAction)
+	mux.HandleFunc("GET /users", s.handleUsers)
+	mux.HandleFunc("POST /users", s.handleUsersAction)
+	mux.HandleFunc("GET /users/{id}", s.handleUser)
+	mux.HandleFunc("POST /users/{id}", s.handleUserAction)
+	mux.HandleFunc("GET /keys", s.handleKeys)
+	mux.HandleFunc("POST /keys", s.handleKeysAction)
 	mux.HandleFunc("GET /events", s.handleEvents)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.renderMessage(w, http.StatusNotFound, "Not found", "This page does not exist.")
@@ -149,10 +161,12 @@ func (s *Server) Connect() error {
 }
 
 func (s *Server) use(u *url.URL, key string) {
+	c := headscale.New(u, key, s.hc)
 	s.mu.Lock()
 	s.server = u
+	s.hsClient = c
 	s.mu.Unlock()
-	s.poller.SetSource(headscale.New(u, key, s.hc))
+	s.poller.SetSource(c)
 }
 
 func (s *Server) configuredServer() *url.URL {
@@ -178,7 +192,7 @@ func (s *Server) parseTemplates() error {
 	}
 	s.partials = base
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"machines", "setup", "message"} {
+	for _, p := range []string{"machines", "machine", "register", "users", "user", "keys", "setup", "message"} {
 		t, err := base.Clone()
 		if err == nil {
 			_, err = t.ParseFS(web.FS, "templates/"+p+".html")
@@ -198,8 +212,16 @@ type pageData struct {
 	Live     bool
 	Status   statusView
 	Machines machinesView
+	Machine  machineView
+	Register registerView
+	Users    usersView
+	User     userView
+	Keys     keysView
 	Setup    setupView
 	Message  string
+	// Notice is a success message, Error a failed action's explanation.
+	Notice string
+	Error  string
 	// PollEvery describes the poll interval, e.g. "5 s".
 	PollEvery string
 }

@@ -3,7 +3,7 @@
 {{define "rows"}}
 {{- range .Rows}}
 <tr id="node-{{.ID}}"{{if .Flash}} class="flash"{{end}}>
-  <td><strong>{{.Name}}</strong>{{if ne .HostName .Name}}<div class="sub">{{.HostName}}</div>{{end}}</td>
+  <td><a class="row-link" href="/machines/{{.ID}}">{{.Name}}</a>{{if ne .HostName .Name}}<div class="sub">{{.HostName}}</div>{{end}}</td>
   <td>{{if .User}}{{.User}}{{else}}<span class="text-body-secondary">(tagged)</span>{{end}}</td>
   <td class="mono">{{.IPv4}}{{if .IPv6}}<div class="sub">{{.IPv6}}</div>{{end}}</td>
   <td>{{range .Tags}}<span class="chip">{{.}}</span>{{end}}</td>

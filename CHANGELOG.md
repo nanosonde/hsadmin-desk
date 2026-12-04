@@ -33,3 +33,22 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
   since the previous release, grouped by type, plus changes of the supported
   headscale series and the Go version.
 - `-version` also prints the supported headscale series and the Go version.
+- Machine page: rename, set tags, approve subnet routes and exit nodes, set
+  or remove the key expiry, expire now (logs the device out), and delete
+  (confirmed by typing the name). Its overview updates live.
+- Add device: paste the link a device shows after `tailscale up` to register
+  it for a user.
+- Users: list with machine counts, create (with display name and e-mail),
+  rename, and delete users that own no machines.
+- Pre-auth keys: list (active by default, expired and used on request),
+  create (user or tags only, reusable, ephemeral, 1 hour to 90 days),
+  expire and delete. A new key is shown once, with a copy button and the
+  matching `tailscale up` command.
+- headscale's refusals are explained in plain words (for example tags
+  without an owner in the policy, or deleting a user who still owns
+  machines).
+
+### Fixed
+
+- Tagged machines no longer show headscale's pseudo user `tagged-devices`
+  as their owner.

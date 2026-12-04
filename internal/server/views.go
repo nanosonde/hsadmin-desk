@@ -134,7 +134,7 @@ func (s *Server) machinesView(snap live.Snapshot, f filter) machinesView {
 			ID:       n.ID,
 			Name:     n.DisplayName(),
 			HostName: n.Name,
-			User:     n.User.Name,
+			User:     ownerName(n),
 			Tags:     n.Tags,
 			Online:   n.Online,
 			Routes:   routes(n),
@@ -172,6 +172,15 @@ func (s *Server) machinesView(snap live.Snapshot, f filter) machinesView {
 		v.Rows = append(v.Rows, row)
 	}
 	return v
+}
+
+// ownerName is the user a machine belongs to, "" for tagged machines.
+// headscale 0.29 lists those with a pseudo user "tagged-devices".
+func ownerName(n headscale.Node) string {
+	if len(n.Tags) > 0 {
+		return ""
+	}
+	return n.User.Name
 }
 
 // routes lists the routes a node announces, marking which are approved. The

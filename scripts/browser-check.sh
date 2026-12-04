@@ -62,10 +62,20 @@ done
 ) &
 adder=$!
 
+# The driver asks for a device waiting for registration (pasted by link).
+(
+	for _ in $(seq 1 1200); do [ -e "$OUT/add-pending" ] && break; sleep 0.1; done
+	[ -e "$OUT/add-pending" ] || exit 0
+	docker exec "$stack" /headscale -c /tmp/hs/config.yaml debug create-node \
+		--name tablet --user anna --key hskey-authreq-browsertest0000000000003 >/dev/null
+	touch "$OUT/pending-ready"
+) &
+pender=$!
+
 status=0
 docker run --rm --network "container:$stack" \
 	-v "$REPO_ROOT/.cache/bin/browser-check:/browser-check:ro" -v "$OUT:/out" \
 	"$ALPINE_IMAGE" /browser-check 2>"$OUT/driver-stderr.log" || status=$?
-kill "$adder" 2>/dev/null || true
+kill "$adder" "$pender" 2>/dev/null || true
 echo "browser-check: screenshots and logs in $OUT"
 exit $status

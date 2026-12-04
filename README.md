@@ -5,9 +5,10 @@ made for homelab and family tailnets. It is one file per platform: start it
 and it opens in your browser. There is nothing to install on the server and
 no Node.js or Docker needed to run it.
 
-**Status: early development (phase 1).** Today it shows your machines live.
-Editing machines, users, pre-auth keys and the ACL policy follows; see
-[docs/PLAN.md](docs/PLAN.md).
+**Status: early development (phase 2).** It shows your machines live and
+manages machines (rename, tags, routes and exit nodes, key expiry, delete,
+registering new devices), users and pre-auth keys. The ACL policy editor
+follows; see [docs/PLAN.md](docs/PLAN.md).
 
 Supported headscale version: **0.29.x**.
 
@@ -26,6 +27,17 @@ Supported headscale version: **0.29.x**.
    Manager, the macOS Keychain or the Linux Secret Service.
 
 Starting the program again while it runs just opens another browser window.
+
+### Adding devices
+
+- **With a pre-auth key:** on **Pre-auth keys**, create a key and run the
+  `tailscale up --login-server=… --auth-key=…` command it shows on the
+  device. The key is shown only once.
+- **By approving the login:** run `tailscale up --login-server=…` on the
+  device. It shows a link ending in `/register/hskey-authreq-…`. Paste it
+  under **Machines → Add device** within a few minutes and choose the user.
+  headscale 0.29 cannot list devices waiting for registration, so
+  hsadmin-desk only learns about them from that link.
 
 ### Options
 

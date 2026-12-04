@@ -48,6 +48,10 @@ type Poller struct {
 	interval time.Duration
 	now      func() time.Time
 
+	// pollMu serializes polls, so a slow older fetch cannot overwrite a
+	// newer one (handlers poll right after a change).
+	pollMu sync.Mutex
+
 	mu     sync.Mutex
 	src    Source
 	srcGen uint64 // bumped by SetSource, so stale polls are discarded
@@ -129,8 +133,11 @@ func (p *Poller) Run(ctx context.Context) {
 	}
 }
 
-// Poll fetches once and updates the snapshot.
+// Poll fetches once and updates the snapshot. It is safe to call while Run
+// is polling; concurrent polls run one after the other.
 func (p *Poller) Poll(ctx context.Context) {
+	p.pollMu.Lock()
+	defer p.pollMu.Unlock()
 	p.mu.Lock()
 	src, gen, version := p.src, p.srcGen, p.snap.Version
 	p.mu.Unlock()

@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -278,4 +279,209 @@ func TestAgainstHeadscale(t *testing.T) {
 			t.Errorf("filtered rows:\n%s", b)
 		}
 	})
+}
+
+// ui drives hsadmin-desk's handlers like a signed-in browser.
+type ui struct {
+	t      *testing.T
+	s      *server.Server
+	cookie *http.Cookie
+}
+
+func newUI(t *testing.T, hp *headscaleProc, key string) (*ui, *live.Poller) {
+	t.Helper()
+	poller := live.New(time.Second)
+	s, err := server.New(server.Options{ListenAddr: "127.0.0.1:47800", ConfigDir: t.TempDir(), Secrets: &secret.Memory{}, Poller: poller})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &ui{t: t, s: s}
+	lu, _ := url.Parse(s.LaunchURL())
+	w := u.do(http.MethodGet, lu.RequestURI(), nil)
+	u.cookie = w.Result().Cookies()[0]
+	w = u.post("/setup", url.Values{"server": {hp.url.String()}, "api_key": {key}})
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("setup: %d\n%s", w.Code, w.Body)
+	}
+	poller.Poll(context.Background())
+	return u, poller
+}
+
+func (u *ui) do(method, target string, form url.Values) *httptest.ResponseRecorder {
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	r := httptest.NewRequest(method, target, body)
+	r.Host = "127.0.0.1:47800"
+	if method == http.MethodPost {
+		r.Header.Set("Origin", "http://127.0.0.1:47800")
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if u.cookie != nil {
+		r.AddCookie(u.cookie)
+	}
+	w := httptest.NewRecorder()
+	u.s.Handler().ServeHTTP(w, r)
+	return w
+}
+
+func (u *ui) post(target string, form url.Values) *httptest.ResponseRecorder {
+	return u.do(http.MethodPost, target, form)
+}
+
+// redirect posts and expects a 303 to a location starting with prefix.
+func (u *ui) redirect(target string, form url.Values, prefix string) string {
+	u.t.Helper()
+	w := u.post(target, form)
+	loc := w.Header().Get("Location")
+	if w.Code != http.StatusSeeOther || !strings.HasPrefix(loc, prefix) {
+		u.t.Fatalf("POST %s %v: %d → %q, want %s…\n%.1500s", target, form, w.Code, loc, prefix, w.Body)
+	}
+	return loc
+}
+
+// refused posts and expects the page again with an error containing want.
+func (u *ui) refused(target string, form url.Values, want string) {
+	u.t.Helper()
+	w := u.post(target, form)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "alert-danger") || !strings.Contains(w.Body.String(), want) {
+		u.t.Errorf("POST %s %v: %d, want error %q\n%.1500s", target, form, w.Code, want, w.Body)
+	}
+}
+
+// TestActionsAgainstHeadscale runs phase 2's actions through the UI's
+// handlers against the real headscale and checks the result with the API.
+func TestActionsAgainstHeadscale(t *testing.T) {
+	hp := startHeadscale(t)
+	hp.cli(t, "users", "create", "anna")
+	key := hp.cli(t, "apikeys", "create", "--expiration", "90d")
+	u, poller := newUI(t, hp, key)
+	c := headscale.New(hp.url, key, nil)
+	ctx := context.Background()
+
+	nodeByName := func(name string) (headscale.Node, bool) {
+		nodes, err := c.Nodes(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range nodes {
+			if n.DisplayName() == name {
+				return n, true
+			}
+		}
+		return headscale.Node{}, false
+	}
+
+	// Users.
+	loc := u.redirect("/users", url.Values{"op": {"create"}, "name": {"bob"}, "display_name": {"Bob B"}, "email": {"bob@example.net"}}, "/users/")
+	bobID := strings.TrimSuffix(strings.TrimPrefix(loc, "/users/"), "?done=user-created")
+	u.refused("/users", url.Values{"op": {"create"}, "name": {"bob"}}, "already exists")
+	u.redirect("/users/"+bobID, url.Values{"op": {"rename"}, "name": {"robert"}}, "/users/"+bobID+"?done=user-renamed")
+
+	// Register a waiting device (the CLI plays the device).
+	const pending = "hskey-authreq-integrationtest000000003"
+	hp.cli(t, "debug", "create-node", "--name", "tablet", "--user", "anna", "--key", pending)
+	u.refused("/machines/register", url.Values{"link": {"hskey-authreq-integrationtest000000009"}, "user": {"robert"}}, "valid for a few minutes only")
+	loc = u.redirect("/machines/register", url.Values{"link": {hp.url.String() + "/register/" + pending}, "user": {"robert"}}, "/machines/")
+	n, ok := nodeByName("tablet")
+	if !ok || n.User.Name != "robert" || loc != "/machines/"+n.ID+"?done=registered" {
+		t.Fatalf("registered node %+v (ok=%v), redirect %s", n, ok, loc)
+	}
+	page := "/machines/" + n.ID
+	if w := u.do(http.MethodGet, page, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<h1>tablet</h1>") {
+		t.Errorf("machine page right after registering: %d", w.Code)
+	}
+
+	// Rename.
+	u.redirect(page, url.Values{"op": {"rename"}, "name": {"tablet-2"}}, page+"?done=renamed")
+	if _, ok := nodeByName("tablet-2"); !ok {
+		t.Error("rename did not reach headscale")
+	}
+
+	// Expiry: a date, never, now.
+	day := time.Now().AddDate(0, 0, 3)
+	u.redirect(page, url.Values{"op": {"expire-at"}, "date": {day.Format("2006-01-02")}}, page+"?done=expiry")
+	n, _ = nodeByName("tablet-2")
+	if exp := n.ExpiresAt(); exp == nil || exp.Local().Format("2006-01-02") != day.Format("2006-01-02") {
+		t.Errorf("expiry = %v, want end of %s", exp, day.Format("2006-01-02"))
+	}
+	u.redirect(page, url.Values{"op": {"never"}}, page+"?done=never")
+	if n, _ = nodeByName("tablet-2"); n.ExpiresAt() != nil {
+		t.Errorf("never: expiry = %v", n.ExpiresAt())
+	}
+	u.redirect(page, url.Values{"op": {"expire-now"}, "confirm": {"1"}}, page+"?done=expired")
+	if n, _ = nodeByName("tablet-2"); n.ExpiresAt() == nil || n.ExpiresAt().After(time.Now()) {
+		t.Errorf("expire now: expiry = %v", n.ExpiresAt())
+	}
+
+	// Routes: headscale only learns announced routes from a real client, so
+	// approve directly and check the page offers them.
+	if _, err := c.SetApprovedRoutes(ctx, n.ID, []string{"10.1.0.0/24", "0.0.0.0/0", "::/0"}); err != nil {
+		t.Fatal(err)
+	}
+	poller.Poll(ctx)
+	if b := u.do(http.MethodGet, page, nil).Body.String(); !strings.Contains(b, `value="10.1.0.0/24" id="route-0" checked`) || !strings.Contains(b, `id="route-exit" checked`) {
+		t.Errorf("machine page does not show the approved routes")
+	}
+	u.redirect(page, url.Values{"op": {"routes"}, "route": {"10.1.0.0/24"}}, page+"?done=routes")
+	if n, _ = nodeByName("tablet-2"); strings.Join(n.ApprovedRoutes, ",") != "10.1.0.0/24" {
+		t.Errorf("approved routes = %v", n.ApprovedRoutes)
+	}
+
+	// Tags need an owner in the policy; tagging hands the machine over.
+	u.refused(page, url.Values{"op": {"tags"}, "tags": {"tag:server"}}, "must have an owner in the policy")
+	policy := filepath.Join(t.TempDir(), "policy.json")
+	if err := os.WriteFile(policy, []byte(`{"tagOwners":{"tag:server":["anna@"]},"acls":[{"action":"accept","src":["*"],"dst":["*:*"]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hp.cli(t, "policy", "set", "-f", policy)
+	u.redirect(page, url.Values{"op": {"tags"}, "tags": {"server"}}, page+"?done=tags")
+	if n, _ = nodeByName("tablet-2"); strings.Join(n.Tags, ",") != "tag:server" {
+		t.Errorf("tagged node: tags %v", n.Tags)
+	}
+	t.Logf("a tagged node is listed with user %+v", n.User)
+	poller.Poll(ctx)
+	if b := u.do(http.MethodGet, page, nil).Body.String(); !strings.Contains(b, "Tagged machine") || strings.Contains(b, "tagged-devices") {
+		t.Errorf("machine page shows the pseudo user of a tagged machine")
+	}
+	u.refused(page, url.Values{"op": {"tags"}, "tags": {""}}, "must keep at least one tag")
+
+	// Pre-auth keys.
+	w := u.post("/keys", url.Values{"op": {"create"}, "user": {"1"}, "lifetime": {"1d"}, "reusable": {"1"}})
+	body := w.Body.String()
+	full := regexp.MustCompile(`value="(hskey-auth-[A-Za-z0-9_-]+)"`).FindStringSubmatch(body)
+	if w.Code != http.StatusOK || full == nil || !strings.Contains(body, "tailscale up --login-server="+hp.url.String()+" --auth-key="+full[1]) {
+		t.Fatalf("create key: %d\n%.2000s", w.Code, body)
+	}
+	keys, err := c.PreAuthKeys(ctx)
+	if err != nil || len(keys) != 1 || !strings.HasPrefix(full[1], strings.TrimSuffix(keys[0].Key, "***")) || !keys[0].Reusable {
+		t.Fatalf("keys after create: %+v, %v", keys, err)
+	}
+	if exp := keys[0].ExpiresAt(); exp == nil || time.Until(*exp) < 23*time.Hour || time.Until(*exp) > 25*time.Hour {
+		t.Errorf("key expiry %v, want in 1 day", exp)
+	}
+	w = u.post("/keys", url.Values{"op": {"create"}, "tags": {"tag:server"}, "lifetime": {"1h"}, "ephemeral": {"1"}})
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "headscale shows it only once") {
+		t.Errorf("tagged key: %d\n%.1500s", w.Code, w.Body)
+	}
+	u.redirect("/keys", url.Values{"op": {"expire"}, "id": {keys[0].ID}}, "/keys?done=key-expired")
+	u.redirect("/keys", url.Values{"op": {"delete"}, "id": {keys[0].ID}}, "/keys?done=key-deleted")
+	if keys, _ = c.PreAuthKeys(ctx); len(keys) != 1 || keys[0].User != nil || strings.Join(keys[0].ACLTags, ",") != "tag:server" || !keys[0].Ephemeral {
+		t.Errorf("keys after expire/delete: %+v", keys)
+	}
+
+	// Deleting: a user with machines is refused, an empty one goes.
+	hp.cli(t, "debug", "create-node", "--name", "phone", "--user", "anna", "--key", "hskey-authreq-integrationtest000000004")
+	hp.cli(t, "auth", "register", "--auth-id", "hskey-authreq-integrationtest000000004", "--user", "anna")
+	poller.Poll(ctx)
+	u.refused("/users/1", url.Values{"op": {"delete"}, "confirm": {"anna"}}, "still owns machines")
+	u.redirect("/users/"+bobID, url.Values{"op": {"delete"}, "confirm": {"robert"}}, "/users?done=user-deleted")
+	u.redirect(page, url.Values{"op": {"delete"}, "confirm": {"tablet-2"}}, "/machines?done=deleted")
+	if _, ok := nodeByName("tablet-2"); ok {
+		t.Error("machine still exists after delete")
+	}
+	if users, _ := c.Users(ctx); len(users) != 1 || users[0].Name != "anna" {
+		t.Errorf("users at the end: %+v", users)
+	}
 }

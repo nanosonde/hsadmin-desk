@@ -21,8 +21,9 @@ const (
 	testKey  = "hskey-api-abcdef-s3cr3t"
 )
 
-// fakeHeadscale answers like headscale 0.29.8 with three nodes.
-func fakeHeadscale(t *testing.T) *httptest.Server {
+// fakeHeadscale answers like headscale 0.29.8 with three nodes. Write calls
+// are recorded (see addWriteHandlers).
+func fakeHeadscale(t *testing.T) *fakeHS {
 	t.Helper()
 	now := time.Now().UTC()
 	seen := now.Add(-3 * time.Hour).Format(time.RFC3339Nano)
@@ -54,9 +55,11 @@ func fakeHeadscale(t *testing.T) *httptest.Server {
 	mux.HandleFunc("GET /api/v1/apikey", auth(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"apiKeys":[{"id":"1","prefix":"hskey-api-abcdef-***","expiration":"`+soon+`"}]}`)
 	}))
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
+	f := &fakeHS{}
+	addWriteHandlers(mux, f, auth)
+	f.Server = httptest.NewServer(mux)
+	t.Cleanup(f.Close)
+	return f
 }
 
 type testEnv struct {
@@ -65,7 +68,7 @@ type testEnv struct {
 	poller *live.Poller
 	store  *secret.Memory
 	dir    string
-	hs     *httptest.Server
+	hs     *fakeHS
 }
 
 func newEnv(t *testing.T) *testEnv {

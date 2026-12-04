@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/static/css/app.css">
 <script src="/static/vendor/htmx.min.js" defer></script>
 <script src="/static/vendor/htmx-sse.min.js" defer></script>
+<script src="/static/js/app.js" defer></script>
 </head>
 <body hx-boost="true">
 <div class="app"{{if .Live}} hx-ext="sse" sse-connect="/events"{{end}}>
@@ -16,6 +17,8 @@
   <a class="app-brand" href="/">hsadmin-desk</a>
   <nav class="app-nav" aria-label="Main">
     <a href="/machines"{{if eq .Nav "machines"}} class="active" aria-current="page"{{end}}>Machines</a>
+    <a href="/users"{{if eq .Nav "users"}} class="active" aria-current="page"{{end}}>Users</a>
+    <a href="/keys"{{if eq .Nav "keys"}} class="active" aria-current="page"{{end}}>Pre-auth keys</a>
     <a href="/setup"{{if eq .Nav "setup"}} class="active" aria-current="page"{{end}}>Connection</a>
   </nav>
   <div id="status" class="app-status" role="status"{{if .Live}} sse-swap="status"{{end}}>{{template "status" .Status}}</div>

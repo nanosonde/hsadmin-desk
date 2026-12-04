@@ -1,0 +1,68 @@
+{{define "content"}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/users">Users</a> /</nav>
+{{template "alerts" .}}
+{{- if .User.Found}}{{with .User}}
+<div class="page-head">
+  <div>
+    <h1>{{.User.Name}}</h1>
+    <p class="page-sub">{{with .User.DisplayName}}{{.}} · {{end}}{{with .User.Email}}{{.}} · {{end}}{{.User.Machines}} {{if eq .User.Machines 1}}machine{{else}}machines{{end}}{{with .User.Created}} · created {{.}}{{end}}</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-outline-primary" href="/keys?user={{.User.ID}}">New pre-auth key</a>
+    <a class="btn btn-primary" href="/machines/register?user={{.User.Name}}">Add device</a>
+  </div>
+</div>
+
+<div class="table-card">
+  <table class="table list mb-0">
+    <thead><tr><th scope="col">Machine</th><th scope="col">Address</th><th scope="col">Status</th><th scope="col">Key expiry</th></tr></thead>
+    <tbody>
+    {{- range .Machines}}
+    <tr>
+      <td><a class="row-link" href="/machines/{{.ID}}">{{.Name}}</a></td>
+      <td class="mono">{{.IPv4}}</td>
+      <td><span class="state"><span class="dot {{if .Online}}dot-on{{else}}dot-off{{end}}" aria-hidden="true"></span>{{.Status}}</span></td>
+      <td class="nowrap {{.ExpiryClass}}">{{.Expiry}}</td>
+    </tr>
+    {{- else}}
+    <tr><td colspan="4" class="empty">This user has no machines.</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+</div>
+
+<div class="panel-grid">
+  <section class="panel" aria-labelledby="h-rename">
+    <h2 id="h-rename">Rename</h2>
+    <p class="panel-help">Policies refer to users as <span class="mono">name@</span>. Update the policy after renaming.</p>
+    <form method="post" action="/users/{{.User.ID}}" class="inline-form" hx-disabled-elt="find button">
+      <input type="hidden" name="op" value="rename">
+      <label class="visually-hidden" for="name">New name</label>
+      <input class="form-control{{if eq .Section "rename"}} is-invalid{{end}}" id="name" name="name" value="{{.NameInput}}" required maxlength="100" autocomplete="off" spellcheck="false">
+      <button class="btn btn-primary" type="submit">Rename</button>
+    </form>
+  </section>
+
+  <section class="panel panel-danger" aria-labelledby="h-delete">
+    <h2 id="h-delete">Delete user</h2>
+    {{- if .User.Machines}}
+    <p class="panel-help">headscale deletes only users without machines. Delete or tag this user's machines first.</p>
+    {{- else}}
+    <p class="panel-help">Type <strong>{{.User.Name}}</strong> to confirm.</p>
+    <form method="post" action="/users/{{.User.ID}}" class="inline-form" hx-disabled-elt="find button">
+      <input type="hidden" name="op" value="delete">
+      <label class="visually-hidden" for="delete-confirm">User name</label>
+      <input class="form-control{{if eq .Section "delete"}} is-invalid{{end}}" id="delete-confirm" name="confirm" required autocomplete="off" spellcheck="false">
+      <button class="btn btn-danger" type="submit">Delete user</button>
+    </form>
+    {{- end}}
+  </section>
+</div>
+{{end}}
+{{- else if not .Error}}
+<div class="narrow">
+  <h1>User not found</h1>
+  <p>This user does not exist (any more). <a href="/users">Back to the user list</a>.</p>
+</div>
+{{- end}}
+{{end}}

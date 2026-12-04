@@ -3,6 +3,7 @@
 package headscale
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -105,13 +106,42 @@ func (c *Client) APIKeys(ctx context.Context) ([]APIKey, error) {
 }
 
 func (c *Client) get(ctx context.Context, path string, auth bool, out any) error {
-	u := c.base.JoinPath(path)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	return c.do(ctx, http.MethodGet, c.base.JoinPath(path), auth, nil, out)
+}
+
+// call sends an authenticated request to an API endpoint built from segs
+// (e.g. "node", id, "rename", name) with optional query and JSON body.
+func (c *Client) call(ctx context.Context, method string, segs []string, query url.Values, in, out any) error {
+	for _, s := range segs {
+		if s == "" || strings.ContainsAny(s, "/?#") {
+			return fmt.Errorf("invalid path element %q", s)
+		}
+	}
+	u := c.base.JoinPath(append([]string{"api", "v1"}, segs...)...)
+	if len(query) > 0 {
+		u.RawQuery = query.Encode()
+	}
+	return c.do(ctx, method, u, true, in, out)
+}
+
+func (c *Client) do(ctx context.Context, method string, u *url.URL, auth bool, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "hsadmin-desk")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	if auth {
 		req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	}
@@ -120,17 +150,21 @@ func (c *Client) get(ctx context.Context, path string, auth bool, out any) error
 		return fmt.Errorf("cannot reach headscale at %s: %w", c.base.Host, err)
 	}
 	defer resp.Body.Close()
-	body := io.LimitReader(resp.Body, 32<<20)
+	rb := io.LimitReader(resp.Body, 32<<20)
 
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		_, _ = io.Copy(io.Discard, body)
+		_, _ = io.Copy(io.Discard, rb)
 		return ErrUnauthorized
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
-		return &StatusError{Code: resp.StatusCode, Message: errorMessage(body)}
+		return &StatusError{Code: resp.StatusCode, Message: errorMessage(rb)}
 	}
-	if err := json.NewDecoder(body).Decode(out); err != nil {
-		return fmt.Errorf("unexpected answer from headscale %s: %w", path, err)
+	if out == nil {
+		_, _ = io.Copy(io.Discard, rb)
+		return nil
+	}
+	if err := json.NewDecoder(rb).Decode(out); err != nil {
+		return fmt.Errorf("unexpected answer from headscale %s %s: %w", method, u.Path, err)
 	}
 	return nil
 }

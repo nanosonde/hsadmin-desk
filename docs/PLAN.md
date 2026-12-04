@@ -1,6 +1,6 @@
 # hsadmin-desk: plan and decisions
 
-Status: phase 1 started 2026-12-04. This file records what was decided and why,
+Status: phase 1 started 2026-12-04; phase 2 done the same day. This file records what was decided and why,
 so work can continue without the original conversation.
 
 ## Goal
@@ -113,9 +113,38 @@ The API key is full admin over the VPN, because headscale keys have no scopes.
   `hskey-api-<prefix>-***`, so match by prefix to find our key's expiry.
 - `GET /api/v1/policy` → `{"policy":"<json string>","updatedAt":…}`. It returns
   **500 when no policy has been set yet**, so handle that in phase 3.
-- **Pending registrations are not listed** by the v1 API. The "device wants to
-  join" banner needs another approach (CLI-equivalent endpoint to be
-  researched in phase 2).
+- **Pending registrations are not listed** by the v1 API (checked against
+  the swagger at `/swagger/v1/openapiv2.json` in phase 2). A device waiting
+  after `tailscale up` shows a link `…/register/hskey-authreq-…`; the user
+  pastes it and `POST /api/v1/auth/register {"user":<name>,"authId":…}`
+  registers it. A stale ID answers 500 "node not found in registration
+  cache". `auth/approve` and `auth/reject` exist but `reject` did not stop
+  a later `register`, so the UI doesn't use them. No pending banner is
+  possible on 0.29.
+- **Write endpoints** (measured on 0.29.8 in phase 2):
+  - most refusals are **HTTP 500** (gRPC code 2) with a readable `message`;
+    tag refusals are 400, a missing node on delete 404;
+  - `POST /node/{id}/rename/{name}`: name must be a DNS label (≤ 63);
+    a `/` in the name (even `%2F`) gives 404;
+  - `POST /node/{id}/tags {"tags":[…]}`: needs `tagOwners` in the policy
+    ("requested tags … are invalid or not permitted"). A tagged node loses
+    its user (SetTags answers `"user":null`, `GET /node` lists it with the
+    pseudo user `tagged-devices`, ID 2147455555, which `GET /user` does not
+    list) and can never drop all tags again;
+  - `POST /node/{id}/approve_routes {"routes":[…]}` replaces the list and
+    accepts any valid prefix, announced or not. `availableRoutes` comes from
+    the client, so a node made by `debug create-node -r` has none after
+    registering;
+  - `POST /node/{id}/expire`: no query = now; `?expiry=<RFC3339>`;
+    `?disableExpiry=true` sets `expiry` to `null`;
+  - `DELETE /user/{id}` refuses while the user owns nodes ("user not
+    empty"); duplicate names give a UNIQUE-constraint 500. Names with spaces
+    are accepted;
+  - `POST /preauthkey {"user":"<id>",…}`: `user` omitted = tagged-only key;
+    tags are not checked at creation; an omitted `expiration` is stored as
+    `0001-01-01` (never). The full key is returned only here; lists show
+    `hskey-auth-<prefix>-***`. `DELETE /preauthkey?id=` answers 200 even for
+    unknown IDs.
 - **Test fixtures:**
   - `headscale debug create-node --name X --user U --key hskey-authreq-<24 alnum chars> [-r CIDR]`
     creates a pending node;
@@ -141,8 +170,8 @@ The API key is full admin over the VPN, because headscale keys have no scopes.
 
 | Phase | Content |
 |---|---|
-| **1** (nearly done) | Skeleton: launcher (loopback, token, browser, single instance), first-run setup (URL + key into keyring), 0.29 client, layout, **machine list with live status (SSE)**, Docker-based build, CI cross-builds, integration tests against real headscale 0.29.8 |
-| 2 | Actions on machines, users, pre-auth keys and routes; pending-device approval |
+| **1** (done, see open points) | Skeleton: launcher (loopback, token, browser, single instance), first-run setup (URL + key into keyring), 0.29 client, layout, **machine list with live status (SSE)**, Docker-based build, CI cross-builds, integration tests against real headscale 0.29.8 |
+| **2** (done) | Actions on machines, users, pre-auth keys and routes; pending-device approval |
 | 3a | Raw ACL editor: check, diff, optimistic lock, save, history, rollback |
 | 3b | Structured ACL tabs with suggestions; comment-preserving edits via `tailscale/hujson` |
 | 4 | German and English, dark mode, polish, key-expiry warnings, release workflow, docs |
@@ -216,3 +245,37 @@ series and Go version changes read from the previous release's
 2. Bootstrap Icons are not vendored yet (no icons used so far).
 3. Not done: a password-encrypted fallback when no OS keyring exists
    (headless Linux). `HSADMIN_DESK_API_KEY` works meanwhile.
+
+## Phase 2: status (2026-12-04, third session)
+
+**Done:**
+- `internal/headscale/actions.go`: node get/rename/tags/routes/expire/
+  delete, register by auth ID, user create/rename/delete, pre-auth key
+  list/create/expire/delete. IDs must be numeric and path elements may not
+  contain `/ ? #`, so nothing can escape the API path.
+- Server: one POST endpoint per page (`/machines/{id}`, `/users`,
+  `/users/{id}`, `/keys`, `/machines/register`) with an `op` field. Success
+  → 303 to the page with `?done=<code>` (fixed notice texts, nothing from
+  the URL is echoed); failure → the page again with 200 and the error, the
+  typed values kept and the field marked. Because htmx pushes the request
+  path of a boosted POST, posting to the page's own URL keeps the history
+  valid (checked in Chrome). After a change the poller polls at once
+  (`Poll` is now serialized), so the next page shows it.
+- headscale messages are mapped to advice in `explain` (server/actions.go).
+- Machine page with a live overview (`sse:machines`), Users, user page,
+  Pre-auth keys (new key shown once with copy button and `tailscale up`
+  command; `web/static/js/app.js` is the first own script), Add device.
+- Dangerous actions need a typed name (delete machine/user) or a ticked box
+  (expire now); no JavaScript dialogs.
+- Tests: server unit tests against a recording fake; integration test
+  `TestActionsAgainstHeadscale` runs every action through the handlers
+  against headscale 0.29.8; the browser check (now 42 checks) covers rename,
+  error re-render and history, SSE overview, registering a pending device by
+  link, delete, user and key creation, copy button, key expiry.
+
+**Moved on:**
+- "See group membership" on the user page needs the parsed policy: phase 3b.
+- The tags field is free text; suggestions from `tagOwners` come with
+  phase 3b.
+- Adding routes the device does not announce is not offered (headscale
+  would accept them).

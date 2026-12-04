@@ -1,0 +1,238 @@
+package server
+
+import (
+	"net/http"
+	"net/mail"
+	"sort"
+	"strings"
+
+	"github.com/nanosonde/hsadmin-desk/internal/headscale"
+	"github.com/nanosonde/hsadmin-desk/internal/live"
+)
+
+type userRow struct {
+	ID          string
+	Name        string
+	DisplayName string
+	Email       string
+	Created     string
+	Machines    int
+	Online      int
+}
+
+// usersView is the user list with its create form.
+type usersView struct {
+	Rows []userRow
+	// Form values kept after a failed create.
+	Name, DisplayName, Email string
+}
+
+// userView is one user's page.
+type userView struct {
+	Found     bool
+	User      userRow
+	Machines  []machineRow
+	NameInput string
+	Section   string
+}
+
+func (s *Server) userRows(users []headscale.User, snap live.Snapshot) []userRow {
+	rows := make([]userRow, 0, len(users))
+	for _, u := range users {
+		row := userRow{ID: u.ID, Name: u.Name, DisplayName: u.DisplayName, Email: u.Email}
+		if !u.CreatedAt.IsZero() {
+			row.Created = u.CreatedAt.Local().Format("2006-01-02")
+		}
+		for _, n := range snap.Nodes {
+			if n.User.ID == u.ID && len(n.Tags) == 0 {
+				row.Machines++
+				if n.Online {
+					row.Online++
+				}
+			}
+		}
+		rows = append(rows, row)
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return strings.ToLower(rows[i].Name) < strings.ToLower(rows[j].Name) })
+	return rows
+}
+
+func (s *Server) renderUsers(w http.ResponseWriter, v usersView, notice, errMsg string) {
+	s.renderPage(w, http.StatusOK, "users", pageData{
+		Title:  "Users",
+		Nav:    "users",
+		Live:   true,
+		Status: s.statusView(s.poller.Snapshot()),
+		Users:  v,
+		Notice: notice,
+		Error:  errMsg,
+	})
+}
+
+func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
+	c := s.needClient(w, r)
+	if c == nil {
+		return
+	}
+	ctx, cancel := actionCtx(r)
+	defer cancel()
+	users, err := c.Users(ctx)
+	if err != nil {
+		s.renderUsers(w, usersView{}, "", explain(err))
+		return
+	}
+	s.renderUsers(w, usersView{Rows: s.userRows(users, s.poller.Snapshot())}, noticeFrom(r), "")
+}
+
+// handleUsersAction creates a user.
+func (s *Server) handleUsersAction(w http.ResponseWriter, r *http.Request) {
+	c := s.needClient(w, r)
+	if c == nil {
+		return
+	}
+	readForm(w, r)
+	ctx, cancel := actionCtx(r)
+	defer cancel()
+	v := usersView{
+		Name:        strings.TrimSpace(r.PostFormValue("name")),
+		DisplayName: strings.TrimSpace(r.PostFormValue("display_name")),
+		Email:       strings.TrimSpace(r.PostFormValue("email")),
+	}
+	fail := func(msg string) {
+		if users, err := c.Users(ctx); err == nil {
+			v.Rows = s.userRows(users, s.poller.Snapshot())
+		}
+		s.renderUsers(w, v, "", msg)
+	}
+	if r.PostFormValue("op") != "create" {
+		fail("Unknown action.")
+		return
+	}
+	if msg := checkUserName(v.Name); msg != "" {
+		fail(msg)
+		return
+	}
+	if v.Email != "" {
+		if a, err := mail.ParseAddress(v.Email); err != nil || a.Address != v.Email {
+			fail("This e-mail address is not valid.")
+			return
+		}
+	}
+	u, err := c.CreateUser(ctx, v.Name, v.DisplayName, v.Email)
+	if err != nil {
+		fail(explain(err))
+		return
+	}
+	redirectDone(w, r, "/users/"+u.ID, "user-created")
+}
+
+// loadUser returns the user's page data; Found is false if headscale does
+// not know the ID.
+func (s *Server) loadUser(r *http.Request, c *headscale.Client, id string) (userView, error) {
+	users, err := c.Users(r.Context())
+	if err != nil {
+		return userView{}, err
+	}
+	snap := s.poller.Snapshot()
+	v := userView{}
+	for _, row := range s.userRows(users, snap) {
+		if row.ID == id {
+			v.Found, v.User, v.NameInput = true, row, row.Name
+		}
+	}
+	if v.Found {
+		for _, m := range s.machinesView(snap, filter{}).Rows {
+			if n, _ := findNode(snap, m.ID); n.User.ID == id && len(n.Tags) == 0 {
+				v.Machines = append(v.Machines, m)
+			}
+		}
+	}
+	return v, nil
+}
+
+func (s *Server) renderUser(w http.ResponseWriter, v userView, notice, errMsg string) {
+	code, title := http.StatusOK, "User"
+	if v.Found {
+		title = v.User.Name
+	} else if errMsg == "" {
+		code = http.StatusNotFound
+	}
+	s.renderPage(w, code, "user", pageData{
+		Title:  title,
+		Nav:    "users",
+		Live:   true,
+		Status: s.statusView(s.poller.Snapshot()),
+		User:   v,
+		Notice: notice,
+		Error:  errMsg,
+	})
+}
+
+func (s *Server) handleUser(w http.ResponseWriter, r *http.Request) {
+	c := s.needClient(w, r)
+	if c == nil {
+		return
+	}
+	v, err := s.loadUser(r, c, r.PathValue("id"))
+	if err != nil {
+		s.renderUser(w, v, "", explain(err))
+		return
+	}
+	s.renderUser(w, v, noticeFrom(r), "")
+}
+
+func (s *Server) handleUserAction(w http.ResponseWriter, r *http.Request) {
+	c := s.needClient(w, r)
+	if c == nil {
+		return
+	}
+	readForm(w, r)
+	id := r.PathValue("id")
+	ctx, cancel := actionCtx(r)
+	defer cancel()
+	v, err := s.loadUser(r, c, id)
+	if err != nil {
+		s.renderUser(w, v, "", explain(err))
+		return
+	}
+	if !v.Found {
+		redirectDone(w, r, "/users", "missing-user")
+		return
+	}
+	op := r.PostFormValue("op")
+	fail := func(msg string) {
+		v.Section = op
+		s.renderUser(w, v, "", msg)
+	}
+	switch op {
+	case "rename":
+		name := strings.TrimSpace(r.PostFormValue("name"))
+		v.NameInput = name
+		if msg := checkUserName(name); msg != "" {
+			fail(msg)
+			return
+		}
+		if name == v.User.Name {
+			redirectDone(w, r, "/users/"+id, "nothing")
+			return
+		}
+		if _, err := c.RenameUser(ctx, id, name); err != nil {
+			fail(explain(err))
+			return
+		}
+		s.refreshed(ctx) // machine rows show the user name
+		redirectDone(w, r, "/users/"+id, "user-renamed")
+	case "delete":
+		if strings.TrimSpace(r.PostFormValue("confirm")) != v.User.Name {
+			fail("Type the user's name, " + v.User.Name + ", to confirm.")
+			return
+		}
+		if err := c.DeleteUser(ctx, id); err != nil {
+			fail(explain(err))
+			return
+		}
+		redirectDone(w, r, "/users", "user-deleted")
+	default:
+		fail("Unknown action.")
+	}
+}

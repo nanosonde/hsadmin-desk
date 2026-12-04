@@ -170,7 +170,85 @@ func main() {
 	err = waitJS(ctx, "document.querySelector('#status').textContent.includes('live')", 40*time.Second)
 	check(err == nil, "SSE reconnected after navigation (status re-sent)")
 
-	// 7. A second browser profile without the cookie is refused.
+	// 7. Phase 2 actions: forms are boosted, POST answers 303 to the page.
+	must(chromedp.Run(ctx, chromedp.Click(`#node-1 a.row-link`, chromedp.ByQuery)), "open machine laptop")
+	err = waitJS(ctx, "location.pathname === '/machines/1' && document.querySelector('h1').textContent === 'laptop'", 5*time.Second)
+	check(err == nil && eval[int](ctx, "window.__marker || 0") == 43, "machine page opens boosted")
+	must(chromedp.Run(ctx,
+		chromedp.SetValue("#name", "laptop-2", chromedp.ByID),
+		chromedp.Click("#name + button", chromedp.ByQuery)), "rename")
+	err = waitJS(ctx, "location.search === '?done=renamed' && document.querySelector('h1').textContent === 'laptop-2'", 10*time.Second)
+	check(err == nil, "rename redirects to the machine page with a notice (%s%s)", eval[string](ctx, "location.pathname"), eval[string](ctx, "location.search"))
+	check(eval[int](ctx, "window.__marker || 0") == 43 && strings.Contains(eval[string](ctx, "(document.querySelector('.alert-success')||{}).textContent||''"), "Machine renamed"), "notice shown without reload")
+
+	must(chromedp.Run(ctx,
+		chromedp.SetValue("#name", "bad name!", chromedp.ByID),
+		chromedp.Click("#name + button", chromedp.ByQuery)), "rename to an invalid name")
+	err = waitJS(ctx, "!!document.querySelector('.alert-danger') && document.querySelector('#name').classList.contains('is-invalid')", 10*time.Second)
+	check(err == nil, "invalid name shows the error at the field")
+	check(eval[string](ctx, "location.pathname + location.search") == "/machines/1", "history holds the page URL after an error, not a POST target: %q", eval[string](ctx, "location.pathname + location.search"))
+	check(eval[string](ctx, "document.querySelector('#name').value") == "bad name!", "typed value kept after the error")
+
+	must(chromedp.Run(ctx, chromedp.Evaluate("document.querySelector('#overview').innerHTML = 'stale'", nil)), "blank overview")
+	err = waitJS(ctx, "document.querySelector('#overview').textContent.includes('100.64.0.1')", 40*time.Second)
+	check(err == nil, "machine overview refreshed over SSE")
+	must(chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90)), "screenshot")
+	_ = os.WriteFile("/out/machine.png", shot, 0o644)
+
+	// A device waiting for registration, added by pasting its link.
+	_ = os.WriteFile("/out/add-pending", nil, 0o644)
+	for i := 0; i < 100; i++ {
+		if _, err := os.Stat("/out/pending-ready"); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/machines"]`, chromedp.ByQuery)), "nav Machines")
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`a[href="/machines/register"]`, chromedp.ByQuery), chromedp.Click(`a[href="/machines/register"]`, chromedp.ByQuery)), "open Add device")
+	must(chromedp.Run(ctx, chromedp.WaitVisible("#link", chromedp.ByID),
+		chromedp.SetValue("#link", "http://127.0.0.1:18080/register/hskey-authreq-browsertest0000000000003", chromedp.ByID),
+		chromedp.SetValue("#user", "anna", chromedp.ByID),
+		chromedp.Click("form button[type=submit]", chromedp.ByQuery)), "register device")
+	err = waitJS(ctx, "location.search === '?done=registered' && document.querySelector('h1').textContent === 'tablet'", 10*time.Second)
+	check(err == nil, "pasted link registers the waiting device (%s%s)", eval[string](ctx, "location.pathname"), eval[string](ctx, "location.search"))
+
+	// Delete it again with the typed confirmation.
+	must(chromedp.Run(ctx,
+		chromedp.SetValue("#delete-confirm", "tablet", chromedp.ByID),
+		chromedp.Click("#delete-confirm + button", chromedp.ByQuery)), "delete machine")
+	err = waitJS(ctx, "location.pathname === '/machines' && location.search === '?done=deleted' && document.querySelectorAll('#rows tr').length === 2", 10*time.Second)
+	check(err == nil, "delete returns to the list without the machine")
+
+	// Users: create one.
+	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/users"]`, chromedp.ByQuery), chromedp.WaitVisible("#new-name", chromedp.ByID),
+		chromedp.SetValue("#new-name", "bob", chromedp.ByID),
+		chromedp.SetValue("#new-email", "bob@example.net", chromedp.ByID),
+		chromedp.Click("form.create-user button", chromedp.ByQuery)), "create user")
+	err = waitJS(ctx, "location.pathname.startsWith('/users/') && location.search === '?done=user-created' && document.querySelector('h1').textContent === 'bob'", 10*time.Second)
+	check(err == nil, "new user page after create")
+
+	// Pre-auth key: create, then copy.
+	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/keys"]`, chromedp.ByQuery), chromedp.WaitVisible("#key-user", chromedp.ByID),
+		chromedp.SetValue("#key-user", "1", chromedp.ByID),
+		chromedp.Click("#key-reusable", chromedp.ByID),
+		chromedp.Click("form.create-key button", chromedp.ByQuery)), "create key")
+	err = waitJS(ctx, "!!document.querySelector('#new-key') && document.querySelector('#new-key').value.startsWith('hskey-auth-')", 10*time.Second)
+	if err != nil {
+		fmt.Println(eval[string](ctx, "document.querySelector('main').innerText.slice(0, 600)"))
+	}
+	check(err == nil, "new pre-auth key shown once")
+	must(chromedp.Run(ctx, chromedp.Click(`[data-copy="new-command"]`, chromedp.ByQuery)), "click copy")
+	err = waitJS(ctx, "['Copied', 'Selected: copy it'].includes(document.querySelector('[data-copy=\"new-command\"]').textContent)", 5*time.Second)
+	check(err == nil, "copy button reacts (app.js loaded): %q", eval[string](ctx, `document.querySelector('[data-copy="new-command"]').textContent`))
+	check(strings.HasPrefix(eval[string](ctx, "document.querySelector('#new-command').value"), "tailscale up --login-server=http://127.0.0.1:18080 --auth-key=hskey-auth-"), "tailscale up command shown")
+	check(eval[int](ctx, "document.querySelectorAll('tbody tr[id^=key-]').length") == 1, "new key listed")
+	must(chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90)), "screenshot")
+	_ = os.WriteFile("/out/keys.png", shot, 0o644)
+	must(chromedp.Run(ctx, chromedp.Click(`tbody tr[id^=key-] button.btn-outline-secondary`, chromedp.ByQuery)), "expire key")
+	err = waitJS(ctx, "location.search === '?done=key-expired' && document.querySelectorAll('tbody tr[id^=key-]').length === 0", 10*time.Second)
+	check(err == nil, "expired key leaves the active list")
+
+	// 8. A second browser profile without the cookie is refused.
 	ctx2, cancel2 := chromedp.NewContext(ctx, chromedp.WithNewBrowserContext())
 	defer cancel2()
 	var body string

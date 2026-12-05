@@ -47,6 +47,19 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
 - headscale's refusals are explained in plain words (for example tags
   without an owner in the policy, or deleting a user who still owns
   machines).
+- Policy editor (raw HuJSON, with syntax highlighting, line numbers and
+  comments kept): **Check** asks headscale whether it accepts the text,
+  **Review changes** shows a line diff against the server's version, and
+  only then **Save policy** stores it. A syntax error marks its line in the
+  editor.
+- Saving refuses to overwrite a policy changed elsewhere since the editor
+  was opened, and shows the changes against the new version instead.
+- Policy history on this computer (newest 200 versions under
+  `policy-history/` in the config directory): every save, plus the version
+  it replaced if that came from elsewhere. Any version can be compared with
+  the server's and loaded into the editor to restore it.
+- headscale in `policy.mode: file` is detected: the policy can be checked
+  but not saved, and the page explains how to switch to database mode.
 
 ### Fixed
 

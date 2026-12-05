@@ -6,9 +6,13 @@
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
 <title>{{.Title}} · hsadmin-desk</title>
 <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
+<link rel="stylesheet" href="/static/vendor/codemirror.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <script src="/static/vendor/htmx.min.js" defer></script>
 <script src="/static/vendor/htmx-sse.min.js" defer></script>
+<script src="/static/vendor/codemirror.js" defer></script>
+<script src="/static/vendor/codemirror-javascript.js" defer></script>
+<script src="/static/vendor/codemirror-matchbrackets.js" defer></script>
 <script src="/static/js/app.js" defer></script>
 </head>
 <body hx-boost="true">
@@ -19,6 +23,7 @@
     <a href="/machines"{{if eq .Nav "machines"}} class="active" aria-current="page"{{end}}>Machines</a>
     <a href="/users"{{if eq .Nav "users"}} class="active" aria-current="page"{{end}}>Users</a>
     <a href="/keys"{{if eq .Nav "keys"}} class="active" aria-current="page"{{end}}>Pre-auth keys</a>
+    <a href="/policy"{{if eq .Nav "policy"}} class="active" aria-current="page"{{end}}>Policy</a>
     <a href="/setup"{{if eq .Nav "setup"}} class="active" aria-current="page"{{end}}>Connection</a>
   </nav>
   <div id="status" class="app-status" role="status"{{if .Live}} sse-swap="status"{{end}}>{{template "status" .Status}}</div>

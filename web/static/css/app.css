@@ -239,3 +239,71 @@ body {
 .list .empty { text-align: center; color: var(--bs-secondary-color); padding: 28px; }
 .row-actions { white-space: nowrap; text-align: right; }
 .row-actions form { display: inline-block; margin-left: 6px; }
+
+/* --- policy editor --- */
+.policy-form { display: flex; flex-direction: column; gap: 20px; }
+.policy-text { font-family: var(--bs-font-monospace); font-size: .8125rem; min-height: 60vh; }
+.editor-panel .CodeMirror {
+  height: 62vh;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 6px;
+  font-family: var(--bs-font-monospace);
+  font-size: .8125rem;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+}
+.editor-panel .CodeMirror-gutters { background: var(--bs-tertiary-bg); border-right-color: var(--bs-border-color); }
+.editor-panel .CodeMirror.is-invalid { border-color: var(--bs-danger); }
+.editor-panel .CodeMirror-focused { border-color: #86b7fe; box-shadow: 0 0 0 .2rem rgba(13, 110, 253, .2); }
+.cm-error-line { background: var(--bs-danger-bg-subtle); }
+.editor-actions, .review-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.panel-review { border-color: var(--bs-primary-border-subtle); }
+.conflict {
+  background: var(--bs-warning-bg-subtle);
+  color: var(--bs-warning-text-emphasis);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: .875rem;
+}
+.policy-pre {
+  margin: 12px 0 0;
+  font-size: .8125rem;
+  max-height: 70vh;
+  overflow: auto;
+}
+details.panel > summary { font-weight: 600; cursor: pointer; }
+
+/* --- diff --- */
+.diff {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 6px;
+  overflow: auto;
+  max-height: 60vh;
+}
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--bs-font-monospace);
+  font-size: .8125rem;
+}
+.diff-table td { padding: 0 8px; vertical-align: top; }
+.diff-num {
+  width: 1%;
+  text-align: right;
+  color: var(--bs-secondary-color);
+  user-select: none;
+  white-space: nowrap;
+}
+.diff-sign { width: 1%; user-select: none; }
+.diff-text { white-space: pre; }
+.diff-hunk td {
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-secondary-color);
+  font-family: var(--bs-body-font-family);
+  font-size: .75rem;
+  padding: 4px 8px;
+}
+.diff-add td { background: var(--bs-success-bg-subtle); }
+.diff-del td { background: var(--bs-danger-bg-subtle); }
+.diff-count-add { color: var(--bs-success-text-emphasis); }
+.diff-count-del { color: var(--bs-danger-text-emphasis); }

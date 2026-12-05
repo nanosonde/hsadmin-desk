@@ -70,7 +70,7 @@ func main() {
 	defer cancel()
 	ctx, cancel := chromedp.NewContext(alloc)
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel = context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 
 	var problems []string
@@ -248,7 +248,73 @@ func main() {
 	err = waitJS(ctx, "location.search === '?done=key-expired' && document.querySelectorAll('tbody tr[id^=key-]').length === 0", 10*time.Second)
 	check(err == nil, "expired key leaves the active list")
 
-	// 8. A second browser profile without the cookie is refused.
+	// 8. Phase 3a: raw policy editor (CodeMirror under the CSP), check,
+	// review with diff, save, history and restore.
+	const cmJS = "document.querySelector('.CodeMirror').CodeMirror"
+	setPolicy := func(text string) {
+		must(chromedp.Run(ctx, chromedp.Evaluate(fmt.Sprintf("%s.setValue(%q)", cmJS, text), nil)), "set editor text")
+	}
+	click := func(sel, what string) { must(chromedp.Run(ctx, chromedp.Click(sel, chromedp.ByQuery)), what) }
+	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/policy"]`, chromedp.ByQuery)), "nav Policy")
+	err = waitJS(ctx, "location.pathname === '/policy' && !!document.querySelector('.CodeMirror')", 10*time.Second)
+	check(err == nil && eval[int](ctx, "window.__marker || 0") == 43, "policy page opens boosted with CodeMirror")
+	check(strings.Contains(eval[string](ctx, "document.querySelector('main').textContent"), "headscale has no policy yet"), "no policy yet is explained")
+	check(eval[string](ctx, "getComputedStyle(document.querySelector('#policy')).display") == "none", "textarea replaced by the editor")
+
+	setPolicy("{\n  \"acls\": [\n    {\"action\": \"accept\"\n     \"src\": [\"*\"]}\n  ]\n}\n")
+	check(strings.Contains(eval[string](ctx, "document.querySelector('#policy').value"), `"action": "accept"`), "editor changes reach the form field")
+	click(`button[value="check"]`, "check")
+	err = waitJS(ctx, "!!document.querySelector('.alert-danger') && !!document.querySelector('.cm-error-line')", 10*time.Second)
+	check(err == nil, "syntax error shown and its line marked in the editor")
+	if err == nil {
+		check(strings.Contains(eval[string](ctx, "document.querySelector('.alert-danger').textContent"), "line 4"), "error names line 4: %q", eval[string](ctx, "document.querySelector('.alert-danger').textContent"))
+		check(eval[string](ctx, "location.pathname + location.search") == "/policy", "history holds /policy after the check")
+	}
+
+	first := "// family tailnet\n{\n  \"tagOwners\": {\"tag:server\": [\"anna@\"]},\n  \"acls\": [\n    {\"action\": \"accept\", \"src\": [\"*\"], \"dst\": [\"*:*\"]},\n  ],\n}\n"
+	setPolicy(first)
+	click(`button[value="check"]`, "check valid")
+	err = waitJS(ctx, "!!document.querySelector('.alert-success') && document.querySelector('.alert-success').textContent.includes('accepts this policy') && !!document.querySelector('.CodeMirror')", 10*time.Second)
+	check(err == nil, "valid policy: headscale accepts it (submit button's op sent by htmx)")
+	check(err == nil && eval[string](ctx, cmJS+".getValue()") == first, "editor keeps the text after the check")
+	check(eval[int](ctx, "document.querySelectorAll('.cm-comment').length") > 0, "comments highlighted")
+	click(`button[value="review"]`, "review")
+	err = waitJS(ctx, "!!document.querySelector('#review') && document.querySelectorAll('#review .diff-add').length === 7 && !!document.querySelector('.CodeMirror')", 10*time.Second)
+	check(err == nil, "review shows the diff (7 added lines): %d", eval[int](ctx, "document.querySelectorAll('.diff-add').length"))
+	must(chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90)), "screenshot")
+	_ = os.WriteFile("/out/policy-review.png", shot, 0o644)
+	click(`button[value="save"]`, "save")
+	err = waitJS(ctx, "location.search === '?done=policy-saved' && !!document.querySelector('.CodeMirror')", 10*time.Second)
+	check(err == nil && eval[int](ctx, "window.__marker || 0") == 43, "save redirects to the editor with a notice, no reload")
+	check(eval[string](ctx, cmJS+".getValue()") == first, "saved text loaded from headscale, comments kept")
+
+	// Second version, then restore the first from the history.
+	setPolicy(strings.Replace(first, "family tailnet", "second version", 1))
+	click(`button[value="review"]`, "review 2")
+	must(waitJS(ctx, "!!document.querySelector('#review') && !!document.querySelector('.CodeMirror')", 10*time.Second), "review 2 shown")
+	setPolicy(strings.Replace(first, "family tailnet", "edited after review", 1))
+	click(`button[value="save"]`, "save edited after review")
+	err = waitJS(ctx, "!!document.querySelector('.alert-danger') && document.querySelector('.alert-danger').textContent.includes('changed after the last review') && !!document.querySelector('.CodeMirror')", 10*time.Second)
+	check(err == nil, "text edited after the review is reviewed again before saving")
+	click(`button[value="save"]`, "save 2")
+	must(waitJS(ctx, "location.search === '?done=policy-saved'", 10*time.Second), "save 2")
+	click(`a[href="/policy/history"]`, "open history")
+	err = waitJS(ctx, "location.pathname === '/policy/history' && document.querySelectorAll('tbody tr[id^=version-]').length === 2", 10*time.Second)
+	check(err == nil, "history lists both versions")
+	must(chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90)), "screenshot")
+	_ = os.WriteFile("/out/policy-history.png", shot, 0o644)
+	click(`tbody tr[id^=version-]:last-child a`, "open first version")
+	must(waitJS(ctx, "!!document.querySelector('a[href^=\"/policy?restore=\"]')", 10*time.Second), "version page")
+	click(`a[href^="/policy?restore="]`, "load into editor")
+	err = waitJS(ctx, "location.pathname === '/policy' && !!document.querySelector('.CodeMirror') && "+cmJS+".getValue().startsWith('// family tailnet')", 10*time.Second)
+	check(err == nil, "old version loaded into the editor")
+	click(`button[value="review"]`, "review restore")
+	must(waitJS(ctx, "!!document.querySelector('#review') && !!document.querySelector('.CodeMirror')", 10*time.Second), "review restore")
+	click(`button[value="save"]`, "save restore")
+	err = waitJS(ctx, "location.search === '?done=policy-saved' && "+cmJS+".getValue() === "+fmt.Sprintf("%q", first), 10*time.Second)
+	check(err == nil, "restored version saved")
+
+	// 9. A second browser profile without the cookie is refused.
 	ctx2, cancel2 := chromedp.NewContext(ctx, chromedp.WithNewBrowserContext())
 	defer cancel2()
 	var body string

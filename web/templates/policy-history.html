@@ -1,0 +1,29 @@
+{{define "content"}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/policy">Policy</a> /</nav>
+{{template "alerts" .}}
+<div class="page-head">
+  <div>
+    <h1>Policy history</h1>
+    <p class="page-sub">Versions saved through hsadmin-desk, and the version each save replaced when it was not here yet. Kept on this computer: the newest 200.</p>
+  </div>
+</div>
+
+<div class="table-card">
+  <table class="table list mb-0">
+    <thead><tr><th scope="col">Recorded</th><th scope="col">How</th><th scope="col">Lines</th><th scope="col">SHA-256</th><th scope="col"></th></tr></thead>
+    <tbody>
+    {{- range .History.Rows}}
+    <tr id="version-{{.ID}}">
+      <td class="nowrap"><a class="row-link" href="/policy/history/{{.ID}}">{{.Time}}</a></td>
+      <td>{{.Kind}}{{if .RestoredFrom}} <span class="sub-inline">· restored an earlier version</span>{{end}}</td>
+      <td>{{.Lines}}</td>
+      <td class="mono">{{.Short}}</td>
+      <td>{{if .Current}}<span class="chip">on the server now</span>{{end}}</td>
+    </tr>
+    {{- else}}
+    <tr><td colspan="5" class="empty">No versions yet. Every save adds one.</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

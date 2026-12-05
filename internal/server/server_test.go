@@ -57,6 +57,7 @@ func fakeHeadscale(t *testing.T) *fakeHS {
 	}))
 	f := &fakeHS{}
 	addWriteHandlers(mux, f, auth)
+	addPolicyHandlers(mux, f, auth)
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)
 	return f

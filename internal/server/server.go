@@ -12,12 +12,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/nanosonde/hsadmin-desk/internal/config"
 	"github.com/nanosonde/hsadmin-desk/internal/headscale"
 	"github.com/nanosonde/hsadmin-desk/internal/live"
+	"github.com/nanosonde/hsadmin-desk/internal/policyhistory"
 	"github.com/nanosonde/hsadmin-desk/internal/secret"
 	"github.com/nanosonde/hsadmin-desk/web"
 )
@@ -55,6 +57,9 @@ type Server struct {
 	partials     *template.Template
 	allowedHosts map[string]bool
 	handler      http.Handler
+	history      *policyhistory.Store
+	// policyMu serializes policy saves.
+	policyMu sync.Mutex
 
 	mu       sync.Mutex
 	tokens   map[string]time.Time
@@ -94,6 +99,7 @@ func New(o Options) (*Server, error) {
 	if s.pollInterval == 0 {
 		s.pollInterval = 5 * time.Second
 	}
+	s.history = policyhistory.New(filepath.Join(o.ConfigDir, "policy-history"), s.now)
 	if err := s.parseTemplates(); err != nil {
 		return nil, err
 	}
@@ -123,6 +129,10 @@ func New(o Options) (*Server, error) {
 	mux.HandleFunc("POST /users/{id}", s.handleUserAction)
 	mux.HandleFunc("GET /keys", s.handleKeys)
 	mux.HandleFunc("POST /keys", s.handleKeysAction)
+	mux.HandleFunc("GET /policy", s.handlePolicy)
+	mux.HandleFunc("POST /policy", s.handlePolicyAction)
+	mux.HandleFunc("GET /policy/history", s.handlePolicyHistory)
+	mux.HandleFunc("GET /policy/history/{id}", s.handlePolicyVersion)
 	mux.HandleFunc("GET /events", s.handleEvents)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.renderMessage(w, http.StatusNotFound, "Not found", "This page does not exist.")
@@ -192,7 +202,7 @@ func (s *Server) parseTemplates() error {
 	}
 	s.partials = base
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"machines", "machine", "register", "users", "user", "keys", "setup", "message"} {
+	for _, p := range []string{"machines", "machine", "register", "users", "user", "keys", "policy", "policy-history", "policy-version", "setup", "message"} {
 		t, err := base.Clone()
 		if err == nil {
 			_, err = t.ParseFS(web.FS, "templates/"+p+".html")
@@ -217,6 +227,8 @@ type pageData struct {
 	Users    usersView
 	User     userView
 	Keys     keysView
+	Policy   policyView
+	History  historyView
 	Setup    setupView
 	Message  string
 	// Notice is a success message, Error a failed action's explanation.

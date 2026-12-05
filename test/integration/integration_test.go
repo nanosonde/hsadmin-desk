@@ -485,3 +485,124 @@ func TestActionsAgainstHeadscale(t *testing.T) {
 		t.Errorf("users at the end: %+v", users)
 	}
 }
+
+var hiddenField = regexp.MustCompile(`name="(base|reviewed)" value="([^"]*)"`)
+
+// policyForm returns the hidden base and reviewed fields of a policy page.
+func policyForm(t *testing.T, w *httptest.ResponseRecorder) url.Values {
+	t.Helper()
+	v := url.Values{}
+	for _, m := range hiddenField.FindAllStringSubmatch(w.Body.String(), -1) {
+		v.Set(m[1], m[2])
+	}
+	if v.Get("base") == "" {
+		t.Fatalf("no base field: %d\n%.1500s", w.Code, w.Body)
+	}
+	return v
+}
+
+// TestPolicyAgainstHeadscale runs phase 3a's editor flow through the
+// handlers against the real headscale: first save with no policy, refusal,
+// conflict with a change made by the CLI, restore from the history.
+func TestPolicyAgainstHeadscale(t *testing.T) {
+	hp := startHeadscale(t)
+	hp.cli(t, "users", "create", "anna")
+	key := hp.cli(t, "apikeys", "create", "--expiration", "90d")
+	u, _ := newUI(t, hp, key)
+	c := headscale.New(hp.url, key, nil)
+	ctx := context.Background()
+
+	w := u.do(http.MethodGet, "/policy", nil)
+	if !strings.Contains(w.Body.String(), "headscale has no policy yet") {
+		t.Fatalf("no-policy page:\n%.1500s", w.Body)
+	}
+	form := policyForm(t, w)
+
+	// A refusal from headscale's check, with the line of a syntax error.
+	form.Set("policy", "{\n  \"acls\": [\n    {\"action\": \"accept\"\n     \"src\": [\"*\"], \"dst\": [\"*:*\"]}\n  ]\n}\n")
+	form.Set("op", "review")
+	u.refused("/policy", form, "hujson: line 4, column 6")
+	if !strings.Contains(u.post("/policy", form).Body.String(), `data-error-line="4"`) {
+		t.Error("error line not marked")
+	}
+	form.Set("policy", `{"acls":[{"action":"accept","src":["group:nobody"],"dst":["*:*"]}]}`)
+	u.refused("/policy", form, "group not defined in policy")
+
+	// First save, with comments and CRLF line breaks as a browser sends them.
+	first := "// family tailnet\n{\n  \"tagOwners\": {\"tag:server\": [\"anna@\"]},\n  \"acls\": [\n    {\"action\": \"accept\", \"src\": [\"*\"], \"dst\": [\"*:*\"]},\n  ],\n}\n"
+	form.Set("policy", strings.ReplaceAll(first, "\n", "\r\n"))
+	form.Set("op", "review")
+	w = u.post("/policy", form)
+	if !strings.Contains(w.Body.String(), "Changes to save") {
+		t.Fatalf("review:\n%.1500s", w.Body)
+	}
+	form = mergeForm(form, policyForm(t, w))
+	form.Set("op", "save")
+	u.redirect("/policy", form, "/policy?done=policy-saved")
+	p, err := c.Policy(ctx)
+	if err != nil || p.Text != first || p.UpdatedAt == nil {
+		t.Fatalf("policy on server: %q %v %v", p.Text, p.UpdatedAt, err)
+	}
+
+	// Edit and review, then the CLI changes the policy: the save is refused
+	// with the changes against the new version.
+	form = policyForm(t, u.do(http.MethodGet, "/policy", nil))
+	mine := strings.Replace(first, "family tailnet", "edited here", 1)
+	form.Set("policy", mine)
+	form.Set("op", "review")
+	form = mergeForm(form, policyForm(t, u.post("/policy", form)))
+	cliText := `{"acls":[{"action":"accept","src":["anna@"],"dst":["*:*"]}]}`
+	file := filepath.Join(t.TempDir(), "cli.json")
+	if err := os.WriteFile(file, []byte(cliText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hp.cli(t, "policy", "set", "-f", file)
+	form.Set("op", "save")
+	w = u.post("/policy", form)
+	if !strings.Contains(w.Body.String(), "changed on the server after you opened it") {
+		t.Fatalf("conflict not detected:\n%.2000s", w.Body)
+	}
+	if p, _ := c.Policy(ctx); p.Text != cliText {
+		t.Fatalf("conflicting save reached headscale: %q", p.Text)
+	}
+	form = mergeForm(form, policyForm(t, w))
+	u.redirect("/policy", form, "/policy?done=policy-saved")
+	if p, _ := c.Policy(ctx); p.Text != mine {
+		t.Fatalf("save after conflict: %q", p.Text)
+	}
+
+	// The history holds: first save, the CLI's version, this save.
+	page := u.do(http.MethodGet, "/policy/history", nil).Body.String()
+	ids := regexp.MustCompile(`href="/policy/history/([^"]+)"`).FindAllStringSubmatch(page, -1)
+	if len(ids) != 3 || !strings.Contains(page, "Found on the server") {
+		t.Fatalf("history:\n%.2000s", page)
+	}
+	cliID := ids[1][1]
+	if b := u.do(http.MethodGet, "/policy/history/"+cliID, nil).Body.String(); !strings.Contains(b, "What restoring it would change") {
+		t.Fatalf("version page:\n%.1500s", b)
+	}
+
+	// Restore the CLI's version.
+	w = u.do(http.MethodGet, "/policy?restore="+cliID, nil)
+	form = policyForm(t, w)
+	form.Set("policy", cliText)
+	form.Set("restored_from", cliID)
+	form.Set("op", "review")
+	form = mergeForm(form, policyForm(t, u.post("/policy", form)))
+	form.Set("op", "save")
+	u.redirect("/policy", form, "/policy?done=policy-saved")
+	if p, _ := c.Policy(ctx); p.Text != cliText {
+		t.Fatalf("restore: %q", p.Text)
+	}
+	if page := u.do(http.MethodGet, "/policy/history", nil).Body.String(); !strings.Contains(page, "restored an earlier version") {
+		t.Errorf("restore not marked in the history")
+	}
+}
+
+// mergeForm copies the hidden fields of a page into form.
+func mergeForm(form, hidden url.Values) url.Values {
+	for k := range hidden {
+		form.Set(k, hidden.Get(k))
+	}
+	return form
+}

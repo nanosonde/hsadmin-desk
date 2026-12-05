@@ -26,6 +26,55 @@
     }
   });
 
+  // <textarea data-editor="hujson"> becomes a CodeMirror editor. The
+  // textarea stays the form field: every change is copied back into it, so
+  // htmx sends the current text. data-error-line marks a syntax error.
+  function initEditors(root) {
+    if (typeof CodeMirror === 'undefined') return;
+    var areas = root.querySelectorAll ? root.querySelectorAll('textarea[data-editor="hujson"]') : [];
+    Array.prototype.forEach.call(areas, function (ta) {
+      if (ta.hasAttribute('data-editor-ready')) return;
+      ta.setAttribute('data-editor-ready', '');
+      var cm = CodeMirror.fromTextArea(ta, {
+        mode: { name: 'javascript', json: true },
+        lineNumbers: true,
+        matchBrackets: true,
+        indentUnit: 2,
+        tabSize: 2,
+        indentWithTabs: false,
+        // Tab indents; Esc then Tab leaves the editor (keyboard users).
+        extraKeys: { Esc: function (c) { c.getInputField().blur(); } }
+      });
+      cm.on('change', function () { cm.save(); });
+      if (ta.classList.contains('is-invalid')) cm.getWrapperElement().classList.add('is-invalid');
+      var line = parseInt(ta.getAttribute('data-error-line'), 10);
+      if (line > 0 && line <= cm.lineCount()) {
+        cm.addLineClass(line - 1, 'background', 'cm-error-line');
+        cm.setCursor({ line: line - 1, ch: 0 });
+        cm.scrollIntoView({ line: line - 1, ch: 0 }, 120);
+      }
+    });
+  }
+  // Before a swap htmx clones the page for its history cache (even with
+  // historyCacheSize 0). Cloning copies the style attributes CodeMirror set
+  // through the CSSOM, which the CSP then reports as inline styles. The page
+  // is about to be replaced anyway: turn the editors back into textareas.
+  document.addEventListener('htmx:beforeHistorySave', function (ev) {
+    var root = (ev.detail && ev.detail.historyElt) || document.body;
+    Array.prototype.forEach.call(root.querySelectorAll('.CodeMirror'), function (w) {
+      if (w.CodeMirror) w.CodeMirror.toTextArea();
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('[style]'), function (el) {
+      el.removeAttribute('style');
+    });
+  });
+
+  if (window.htmx) {
+    htmx.onLoad(initEditors);
+  } else {
+    document.addEventListener('DOMContentLoaded', function () { initEditors(document); });
+  }
+
   // Read-only fields with class select-all select their text on focus.
   document.addEventListener('focusin', function (ev) {
     if (ev.target.classList && ev.target.classList.contains('select-all') && ev.target.select) {

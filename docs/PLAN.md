@@ -1,6 +1,7 @@
 # hsadmin-desk: plan and decisions
 
-Status: phase 1 started 2026-12-04; phase 2 done the same day. This file records what was decided and why,
+Status: phase 1 started 2026-12-04; phase 2 done the same day; phase 3a
+done 2026-12-05. This file records what was decided and why,
 so work can continue without the original conversation.
 
 ## Goal
@@ -111,8 +112,23 @@ The API key is full admin over the VPN, because headscale keys have no scopes.
   version in v1.
 - **API key format:** `hskey-api-<prefix>-<secret>`. The list shows
   `hskey-api-<prefix>-***`, so match by prefix to find our key's expiry.
-- `GET /api/v1/policy` → `{"policy":"<json string>","updatedAt":…}`. It returns
-  **500 when no policy has been set yet**, so handle that in phase 3.
+- **Policy endpoints** (measured on 0.29.8 in phase 3a):
+  - `GET /api/v1/policy` → `{"policy":"<text>","updatedAt":…}`. In database
+    mode with no policy yet: **500** "acl policy not found". In **file
+    mode**: 200 with the file's text and `"updatedAt": null`.
+  - `POST /api/v1/policy/check {"policy":…}` → `{}` or **400** (code 3)
+    with the parser's message, e.g. `parsing policy: parsing HuJSON:
+    hujson: line 5, column 1: …`, `group not defined in policy`,
+    `src=tag not found`, `unknown field`. It does not check that users
+    exist (`nobody@` passes), and an empty text passes.
+  - `PUT /api/v1/policy {"policy":…}` stores the text **verbatim** (comments,
+    trailing commas, whitespace) and returns it with a new `updatedAt`,
+    **even for unchanged text**. Refusals are 500 `setting policy: parsing
+    policy: …`; file mode answers 500 "update is disabled for modes other
+    than 'database'". An empty text is accepted. Removing the tagOwner of a
+    tag that machines still carry is accepted.
+  - Requests over 4 MiB: 429 (gRPC message size).
+  - There is no compare-and-set: optimistic locking is client-side only.
 - **Pending registrations are not listed** by the v1 API (checked against
   the swagger at `/swagger/v1/openapiv2.json` in phase 2). A device waiting
   after `tailscale up` shows a link `…/register/hskey-authreq-…`; the user
@@ -172,7 +188,7 @@ The API key is full admin over the VPN, because headscale keys have no scopes.
 |---|---|
 | **1** (done, see open points) | Skeleton: launcher (loopback, token, browser, single instance), first-run setup (URL + key into keyring), 0.29 client, layout, **machine list with live status (SSE)**, Docker-based build, CI cross-builds, integration tests against real headscale 0.29.8 |
 | **2** (done) | Actions on machines, users, pre-auth keys and routes; pending-device approval |
-| 3a | Raw ACL editor: check, diff, optimistic lock, save, history, rollback |
+| **3a** (done) | Raw ACL editor: check, diff, optimistic lock, save, history, rollback |
 | 3b | Structured ACL tabs with suggestions; comment-preserving edits via `tailscale/hujson` |
 | 4 | German and English, dark mode, polish, key-expiry warnings, release workflow, docs |
 | 5 | headscale 0.30 client (OpenAPI-generated) and version detection |
@@ -279,3 +295,55 @@ series and Go version changes read from the previous release's
   phase 3b.
 - Adding routes the device does not announce is not offered (headscale
   would accept them).
+
+## Phase 3a: status (2026-12-05, fourth session)
+
+**Done:**
+- `internal/headscale/policy.go`: `Policy` (500 "acl policy not found" →
+  `ErrNoPolicy`; `FileMode()` = `updatedAt` null), `CheckPolicy`,
+  `SetPolicy`; `MaxPolicySize` 1 MiB.
+- `internal/textdiff`: own Myers line diff (prefix/suffix trimmed, at most
+  1000 edits searched, beyond that the middle is shown as replaced) and
+  unified-style hunks with 3 context lines. Checked against an LCS
+  reference on random inputs.
+- `internal/policyhistory`: `<config>/policy-history/<UTC ms>_<sha12>.hujson`
+  plus `.json` metadata (server, kind `saved`/`found`, time, headscale's
+  `updatedAt`, SHA-256, size, lines, `restoredFrom`), 0600, atomic, newest
+  200 kept (across servers; lists are filtered by server). IDs are checked
+  by pattern, and a text whose hash does not match is refused.
+- Server: `GET/POST /policy` (ops `check`, `review`, `save`),
+  `GET /policy/history`, `GET /policy/history/{id}`, `/policy?restore=<id>`.
+  Save flow: textarea CRLF → LF; empty and > 1 MiB refused; the lock token
+  (hash of `updatedAt` + text, `none` without a policy) must match the
+  server's current one, else the review is shown again against the new
+  version (`Conflict`); the `reviewed` hash must equal the hash of the text
+  sent, else review again; unchanged text → "nothing". Before the PUT the
+  server's version is added to the history as `found` if the newest entry
+  differs (abort if that fails); after it the new text as `saved`. Saves
+  are serialized by a mutex.
+- Editor: CodeMirror 5.65.21 (`lib`, `mode/javascript` in json mode,
+  `addon/edit/matchbrackets`) vendored, loaded on every page; `app.js`
+  upgrades `textarea[data-editor=hujson]` via `htmx.onLoad` and copies
+  every change back into the textarea. Without JavaScript the textarea
+  works. `data-error-line` (from "line N, column M") marks the line.
+- **htmx and the CSP:** before a swap htmx clones the page for its history
+  cache, even with `historyCacheSize: 0`; cloning copies the style
+  attributes CodeMirror set through the CSSOM, and Chrome reports them as
+  inline-style violations. `app.js` turns the editors back into textareas
+  and drops `style` attributes on `htmx:beforeHistorySave`.
+- htmx 2 sends the clicked submit button's `name=op value=…`, so one form
+  has Check / Review / Save buttons.
+- Tests: server unit tests against a stateful fake of the policy endpoints
+  (first save, CRLF, unreviewed save, conflict, restore, foreign and
+  malformed IDs, file mode, escaping); `TestPolicyAgainstHeadscale` runs the
+  flow against headscale 0.29.8 with a conflicting change made by the CLI;
+  the browser check (now 59 checks) covers CodeMirror under the CSP, error
+  line marking, check/review/save, edit-after-review, history and restore.
+
+**Open:**
+- No warning when leaving the editor with unsaved changes (boosted
+  navigation does not fire `beforeunload`).
+- CodeMirror's token colours are not adapted to dark mode yet (phase 4).
+- The lock cannot catch a change made between our check and our PUT
+  (no compare-and-set in the API).
+

@@ -16,6 +16,7 @@ type fakeHS struct {
 	*httptest.Server
 	mu    sync.Mutex
 	calls []string
+	pol   fakePolicy
 }
 
 // last returns the latest recorded call, "" if none.

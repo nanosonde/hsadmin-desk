@@ -5,10 +5,11 @@ made for homelab and family tailnets. It is one file per platform: start it
 and it opens in your browser. There is nothing to install on the server and
 no Node.js or Docker needed to run it.
 
-**Status: early development (phase 2).** It shows your machines live and
+**Status: early development (phase 3a).** It shows your machines live and
 manages machines (rename, tags, routes and exit nodes, key expiry, delete,
-registering new devices), users and pre-auth keys. The ACL policy editor
-follows; see [docs/PLAN.md](docs/PLAN.md).
+registering new devices), users, pre-auth keys and the ACL policy (raw
+HuJSON editor with check, diff, conflict detection and a history). The
+structured policy tabs follow; see [docs/PLAN.md](docs/PLAN.md).
 
 Supported headscale version: **0.29.x**.
 
@@ -39,12 +40,29 @@ Starting the program again while it runs just opens another browser window.
   headscale 0.29 cannot list devices waiting for registration, so
   hsadmin-desk only learns about them from that link.
 
+### Editing the policy
+
+**Policy** shows headscale's ACL policy in an editor. **Check** asks
+headscale whether it would accept the text; **Review changes** also shows
+what changes against the server's version, and **Save policy** applies it
+to all machines at once. If someone changed the policy after you opened it,
+saving stops and shows the changes against their version first.
+
+Every save is kept on this computer (newest 200, in `policy-history/` in
+the config directory), together with the version it replaced when that one
+came from elsewhere. **History** lists them; open one to compare it with
+the server's policy and load it into the editor to restore it.
+
+headscale must store its policy in its database (`policy.mode: database`).
+With `policy.mode: file` the API cannot change it; import the file once
+with `headscale policy set -f <file>` after switching.
+
 ### Options
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `-listen` | `127.0.0.1:47800` | Where the local UI listens. Loopback addresses only. |
-| `-config-dir` | your user config directory | Where `config.json` and `instance.json` live. |
+| `-config-dir` | your user config directory | Where `config.json`, `instance.json` and `policy-history/` live. |
 | `-no-browser` | off | Print the sign-in link instead of opening a browser. |
 | `-poll` | `5s` | How often headscale is asked for changes. |
 | `-version` | | Print the version. |
@@ -106,7 +124,7 @@ scripts/browser-check.sh         # headless Chrome through the real UI (offline)
 scripts/vendor.sh --check        # verify the vendored frontend files
 ```
 
-The frontend (htmx, Bootstrap) is vendored in `web/static/vendor/` and pinned
+The frontend (htmx, Bootstrap, CodeMirror 5) is vendored in `web/static/vendor/` and pinned
 by `SHA256SUMS`; `scripts/vendor.sh` re-downloads it from the npm registry and
 checks the registry's integrity hashes. No Node.js is used.
 

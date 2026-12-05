@@ -26,6 +26,24 @@
     }
   });
 
+  // Suggestion buttons (.suggest button[data-value]) add their value as a
+  // new line to the list field of the same .tab-field.
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('.suggest button[data-value]');
+    if (!btn) return;
+    var field = btn.closest('.tab-field');
+    var ta = field && field.querySelector('textarea, input.form-control');
+    if (!ta) return;
+    var value = btn.getAttribute('data-value');
+    // A textarea holds one entry per line, an input entries separated by spaces.
+    var multi = ta.tagName === 'TEXTAREA';
+    var items = ta.value.split(multi ? '\n' : /\s+/).map(function (l) { return l.trim(); }).filter(Boolean);
+    if (items.indexOf(value) < 0) items.push(value);
+    ta.value = multi ? items.join('\n') + '\n' : items.join(' ');
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  });
+
   // <textarea data-editor="hujson"> becomes a CodeMirror editor. The
   // textarea stays the form field: every change is copied back into it, so
   // htmx sends the current text. data-error-line marks a syntax error.

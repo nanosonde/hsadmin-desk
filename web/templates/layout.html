@@ -23,7 +23,7 @@
     <a href="/machines"{{if eq .Nav "machines"}} class="active" aria-current="page"{{end}}>Machines</a>
     <a href="/users"{{if eq .Nav "users"}} class="active" aria-current="page"{{end}}>Users</a>
     <a href="/keys"{{if eq .Nav "keys"}} class="active" aria-current="page"{{end}}>Pre-auth keys</a>
-    <a href="/policy"{{if eq .Nav "policy"}} class="active" aria-current="page"{{end}}>Policy</a>
+    <a href="/policy/rules"{{if eq .Nav "policy"}} class="active" aria-current="page"{{end}}>Policy</a>
     <a href="/setup"{{if eq .Nav "setup"}} class="active" aria-current="page"{{end}}>Connection</a>
   </nav>
   <div id="status" class="app-status" role="status"{{if .Live}} sse-swap="status"{{end}}>{{template "status" .Status}}</div>

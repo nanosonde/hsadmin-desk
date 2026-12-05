@@ -109,6 +109,11 @@ type policyView struct {
 	ErrorLine int
 	Conflict  bool
 	Diff      *diffView
+
+	// Draft: the editor holds the structured editor's unsaved changes.
+	Draft        bool
+	DraftChanges []string
+	DraftStale   bool
 }
 
 // historyRow is one line of the history list.
@@ -212,9 +217,54 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		v.Text, v.RestoredFrom, v.RestoredFromTime = text, e.ID, localTime(e.Time)
-		notice = ""
+		s.renderPolicy(w, v, "", "")
+		return
+	}
+	if d := s.currentDraft(); d != nil {
+		v.DraftStale = d.base != v.Base
+		v.Text, v.Base, v.Draft, v.DraftChanges = d.text, d.base, true, d.changes
+		if r.URL.Query().Get("review") == "1" {
+			notice, errMsg := s.reviewPolicy(r, c, &v, p, exists)
+			s.renderPolicy(w, v, notice, errMsg)
+			return
+		}
 	}
 	s.renderPolicy(w, v, notice, "")
+}
+
+// reviewPolicy checks v.Text and shows its changes against the server's
+// version cur. It returns a notice or an error for the page.
+func (s *Server) reviewPolicy(r *http.Request, c *headscale.Client, v *policyView, cur headscale.Policy, exists bool) (notice, errMsg string) {
+	v.Reviewed = ""
+	current := lockToken(cur, exists)
+	fail := func(msg string) (string, string) {
+		v.ErrorLine = errorLine(msg)
+		return "", msg
+	}
+	if strings.TrimSpace(v.Text) == "" {
+		return fail("The policy is empty. To allow all traffic, save an explicit rule instead, for example {\"acls\":[{\"action\":\"accept\",\"src\":[\"*\"],\"dst\":[\"*:*\"]}]}.")
+	}
+	if len(v.Text) > headscale.MaxPolicySize {
+		return fail("The policy is too large: hsadmin-desk sends at most 1 MiB.")
+	}
+	if exists && v.Text == cur.Text {
+		v.Base = current
+		return "The text is the same as the server's policy: there is nothing to save.", ""
+	}
+	ctx, cancel := actionCtx(r)
+	defer cancel()
+	if err := c.CheckPolicy(ctx, v.Text); err != nil {
+		return fail(explainPolicy(err))
+	}
+	if v.Base != current {
+		// Changed elsewhere since the editor was opened: the diff is against
+		// the new version, and saving replaces it.
+		v.Conflict = true
+		v.Base = current
+	}
+	v.Diff = newDiff(cur.Text, v.Text)
+	v.Reviewed = policyhistory.Hash(v.Text)
+	return "", ""
 }
 
 // historyEntry returns a version of the configured server's history.
@@ -258,6 +308,10 @@ func (s *Server) handlePolicyAction(w http.ResponseWriter, r *http.Request) {
 			v.RestoredFrom, v.RestoredFromTime = e.ID, localTime(e.Time)
 		}
 	}
+	draft := s.currentDraft()
+	if draft != nil && r.PostFormValue("draft") == "1" {
+		v.Draft, v.DraftChanges = true, draft.changes
+	}
 	op := r.PostFormValue("op")
 	if op == "save" {
 		// One save at a time: the lock check and the history must not
@@ -273,46 +327,20 @@ func (s *Server) handlePolicyAction(w http.ResponseWriter, r *http.Request) {
 	}
 	v.describe(cur, exists)
 	current := lockToken(cur, exists)
+	v.DraftStale = v.Draft && draft.base != current
 
 	fail := func(msg string) {
 		v.ErrorLine = errorLine(msg)
 		s.renderPolicy(w, v, "", msg)
 	}
-	// review checks text and shows its changes against the server's version.
+	// review checks text and shows its changes against the server's
+	// version; msg, if set, says why the save became a review.
 	review := func(msg string) {
-		v.Reviewed = ""
-		if strings.TrimSpace(text) == "" {
-			fail("The policy is empty. To allow all traffic, save an explicit rule instead, for example {\"acls\":[{\"action\":\"accept\",\"src\":[\"*\"],\"dst\":[\"*:*\"]}]}.")
-			return
+		notice, errMsg := s.reviewPolicy(r, c, &v, cur, exists)
+		if errMsg == "" && notice == "" {
+			errMsg = msg
 		}
-		if len(text) > headscale.MaxPolicySize {
-			fail("The policy is too large: hsadmin-desk sends at most 1 MiB.")
-			return
-		}
-		if text == cur.Text && exists {
-			v.Base = current
-			s.renderPolicy(w, v, "The text is the same as the server's policy: there is nothing to save.", "")
-			return
-		}
-		ctx, cancel := actionCtx(r)
-		defer cancel()
-		if err := c.CheckPolicy(ctx, text); err != nil {
-			fail(explainPolicy(err))
-			return
-		}
-		if v.Base != current {
-			// Changed elsewhere since the editor was opened: the diff below
-			// is against the new version, and saving replaces it.
-			v.Conflict = true
-			v.Base = current
-		}
-		v.Diff = newDiff(cur.Text, text)
-		v.Reviewed = policyhistory.Hash(text)
-		if msg != "" {
-			fail(msg)
-			return
-		}
-		s.renderPolicy(w, v, "", "")
+		s.renderPolicy(w, v, notice, errMsg)
 	}
 
 	switch op {
@@ -376,6 +404,11 @@ func (s *Server) savePolicy(w http.ResponseWriter, r *http.Request, c *headscale
 		return
 	}
 	done := "policy-saved"
+	if v.Draft {
+		s.draftMu.Lock()
+		s.setDraft(nil)
+		s.draftMu.Unlock()
+	}
 	if _, err := s.history.Add(policyhistory.Entry{Server: server, Kind: policyhistory.Saved, UpdatedAt: saved.UpdatedAt, RestoredFrom: v.RestoredFrom}, v.Text); err != nil {
 		s.log.Error("policy history", "err", err)
 		done = "policy-saved-nohistory"

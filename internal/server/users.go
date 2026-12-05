@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"net/mail"
+	"slices"
 	"sort"
 	"strings"
 
@@ -34,6 +35,12 @@ type userView struct {
 	Machines  []machineRow
 	NameInput string
 	Section   string
+	// From the saved policy: the groups the user is in and how often the
+	// policy names the user directly.
+	PolicyRead bool
+	Ref        string
+	Groups     []string
+	Uses       int
 }
 
 func (s *Server) userRows(users []headscale.User, snap live.Snapshot) []userRow {
@@ -141,6 +148,23 @@ func (s *Server) loadUser(r *http.Request, c *headscale.Client, id string) (user
 		}
 	}
 	if v.Found {
+		if d := s.savedPolicy(r, c); d != nil {
+			v.PolicyRead = true
+			v.Ref = userRef(v.User.Name)
+			names := []string{v.Ref}
+			if v.User.Email != "" && v.User.Email != v.Ref {
+				names = append(names, v.User.Email)
+			}
+			for _, g := range d.Policy().Groups {
+				if slices.ContainsFunc(g.Members, func(m string) bool { return slices.Contains(names, m) }) {
+					v.Groups = append(v.Groups, g.Name)
+				}
+			}
+			for _, n := range names {
+				v.Uses += d.Uses(n)
+			}
+			v.Uses -= len(v.Groups) // places other than group memberships
+		}
 		for _, m := range s.machinesView(snap, filter{}).Rows {
 			if n, _ := findNode(snap, m.ID); n.User.ID == id && len(n.Tags) == 0 {
 				v.Machines = append(v.Machines, m)

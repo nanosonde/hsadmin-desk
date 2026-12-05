@@ -31,10 +31,18 @@
   </table>
 </div>
 
+{{- if .PolicyRead}}
+<section class="panel user-policy" aria-labelledby="h-policy">
+  <h2 id="h-policy">In the policy</h2>
+  <p class="mb-1">{{if .Groups}}Member of {{range .Groups}}<a class="entry entry-group" href="/policy/groups?edit={{.}}">{{.}}</a>{{end}}{{else}}Not in any group.{{end}}</p>
+  <p class="panel-help mb-0">{{if .Uses}}Rules, tag owners or approvals name <span class="mono">{{.Ref}}</span> directly in {{.Uses}} {{if eq .Uses 1}}place{{else}}places{{end}}.{{else}}No rule names <span class="mono">{{.Ref}}</span> directly.{{end}} From the saved policy; <a href="/policy/groups">change groups</a>.</p>
+</section>
+{{- end}}
+
 <div class="panel-grid">
   <section class="panel" aria-labelledby="h-rename">
     <h2 id="h-rename">Rename</h2>
-    <p class="panel-help">Policies refer to users as <span class="mono">name@</span>. Update the policy after renaming.</p>
+    <p class="panel-help">Policies refer to users as <span class="mono">name@</span>.{{if or .Groups .Uses}} <strong>This user is in the policy:</strong> after renaming, change <span class="mono">{{.Ref}}</span> there too, or the entries match nobody.{{else}} Update the policy after renaming.{{end}}</p>
     <form method="post" action="/users/{{.User.ID}}" class="inline-form" hx-disabled-elt="find button">
       <input type="hidden" name="op" value="rename">
       <label class="visually-hidden" for="name">New name</label>

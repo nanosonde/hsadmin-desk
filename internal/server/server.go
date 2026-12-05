@@ -58,14 +58,16 @@ type Server struct {
 	allowedHosts map[string]bool
 	handler      http.Handler
 	history      *policyhistory.Store
-	// policyMu serializes policy saves.
+	// policyMu serializes policy saves, draftMu changes to the draft.
 	policyMu sync.Mutex
+	draftMu  sync.Mutex
 
 	mu       sync.Mutex
 	tokens   map[string]time.Time
 	sessions map[string]struct{}
 	server   *url.URL          // configured headscale base URL, nil if none
 	hsClient *headscale.Client // client for server, nil if none
+	draft    *policyDraft      // unsaved structured policy changes
 }
 
 // New builds the server and its routes.
@@ -133,6 +135,9 @@ func New(o Options) (*Server, error) {
 	mux.HandleFunc("POST /policy", s.handlePolicyAction)
 	mux.HandleFunc("GET /policy/history", s.handlePolicyHistory)
 	mux.HandleFunc("GET /policy/history/{id}", s.handlePolicyVersion)
+	mux.HandleFunc("POST /policy/draft", s.handleDraft)
+	mux.HandleFunc("GET /policy/{tab}", s.handlePolicyTab)
+	mux.HandleFunc("POST /policy/{tab}", s.handlePolicyTabAction)
 	mux.HandleFunc("GET /events", s.handleEvents)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.renderMessage(w, http.StatusNotFound, "Not found", "This page does not exist.")
@@ -196,13 +201,15 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 // --- rendering ---
 
 func (s *Server) parseTemplates() error {
-	base, err := template.New("").ParseFS(web.FS, "templates/layout.html", "templates/partials/*.html")
+	funcs := template.FuncMap{"policyTabs": func() []tabLink { return policyTabs }}
+	base, err := template.New("").Funcs(funcs).ParseFS(web.FS, "templates/layout.html", "templates/partials/*.html")
 	if err != nil {
 		return fmt.Errorf("parse templates: %w", err)
 	}
 	s.partials = base
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"machines", "machine", "register", "users", "user", "keys", "policy", "policy-history", "policy-version", "setup", "message"} {
+	for _, p := range []string{"machines", "machine", "register", "users", "user", "keys", "policy", "policy-history", "policy-version",
+		"policy-rules", "policy-groups", "policy-tags", "policy-hosts", "policy-ssh", "policy-approvers", "setup", "message"} {
 		t, err := base.Clone()
 		if err == nil {
 			_, err = t.ParseFS(web.FS, "templates/"+p+".html")
@@ -228,9 +235,11 @@ type pageData struct {
 	User     userView
 	Keys     keysView
 	Policy   policyView
-	History  historyView
-	Setup    setupView
-	Message  string
+	// PolicyTab is a structured policy page.
+	PolicyTab policyTabView
+	History   historyView
+	Setup     setupView
+	Message   string
 	// Notice is a success message, Error a failed action's explanation.
 	Notice string
 	Error  string

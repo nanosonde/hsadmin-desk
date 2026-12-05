@@ -606,3 +606,124 @@ func mergeForm(form, hidden url.Values) url.Values {
 	}
 	return form
 }
+
+var revField = regexp.MustCompile(`name="rev" value="([^"]*)"`)
+
+// rev returns the revision of a structured policy page.
+func (u *ui) rev(path string) string {
+	u.t.Helper()
+	w := u.do(http.MethodGet, path+"?edit=new", nil)
+	m := revField.FindStringSubmatch(w.Body.String())
+	if m == nil {
+		u.t.Fatalf("no rev on %s: %d\n%.1500s", path, w.Code, w.Body)
+	}
+	return m[1]
+}
+
+// TestPolicyTabsAgainstHeadscale runs phase 3b's structured editor against
+// the real headscale: every tab's change goes through headscale's check
+// into the draft, refusals leave it alone, and the reviewed draft is saved
+// with the comments and the sections the tabs do not edit.
+func TestPolicyTabsAgainstHeadscale(t *testing.T) {
+	hp := startHeadscale(t)
+	hp.cli(t, "users", "create", "anna")
+	hp.cli(t, "users", "create", "bob")
+	key := hp.cli(t, "apikeys", "create", "--expiration", "90d")
+	start := `// home
+{
+  "groups": {
+    "group:admins": ["anna@"], // the admin
+  },
+  "tagOwners": {
+    "tag:server": ["group:admins"],
+  },
+  "acls": [
+    // admins anywhere
+    {"action": "accept", "src": ["group:admins"], "dst": ["*:*"]},
+  ],
+  "grants": [{"src": ["group:admins"], "dst": ["tag:server"], "ip": ["*"]}],
+}
+`
+	file := filepath.Join(t.TempDir(), "start.hujson")
+	if err := os.WriteFile(file, []byte(start), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hp.cli(t, "policy", "set", "-f", file)
+	u, _ := newUI(t, hp, key)
+	c := headscale.New(hp.url, key, nil)
+	ctx := context.Background()
+
+	change := func(tab string, form url.Values) {
+		t.Helper()
+		form.Set("rev", u.rev("/policy/"+tab))
+		u.redirect("/policy/"+tab, form, "/policy/"+tab+"?done=draft")
+	}
+	refusedTab := func(tab string, form url.Values, want string) {
+		t.Helper()
+		form.Set("rev", u.rev("/policy/"+tab))
+		u.refused("/policy/"+tab, form, want)
+	}
+
+	change("groups", url.Values{"op": {"save"}, "name": {"kids"}, "list": {"bob@\nnobody@"}})
+	if b := u.do(http.MethodGet, "/policy/groups", nil).Body.String(); !strings.Contains(b, "Not a user on this server: nobody@") {
+		t.Errorf("unknown user not flagged:\n%.2000s", b)
+	}
+	change("groups", url.Values{"op": {"save"}, "old": {"group:kids"}, "name": {"group:kids"}, "list": {"bob@"}})
+	change("tags", url.Values{"op": {"save"}, "name": {"router"}, "list": {"group:admins"}})
+	change("hosts", url.Values{"op": {"save"}, "name": {"nas"}, "addr": {"192.168.1.10"}})
+	change("rules", url.Values{"op": {"save"}, "rule": {"new"}, "src": {"group:kids"}, "dst": {"nas:445\ntag:server:80,443"}, "proto": {"tcp"}})
+	change("ssh", url.Values{"op": {"save"}, "rule": {"new"}, "action": {"check"}, "period": {"12h"}, "src": {"group:admins"}, "dst": {"tag:server"}, "users": {"root"}})
+	change("approvers", url.Values{"op": {"save"}, "name": {"192.168.1.0/24"}, "list": {"tag:router"}})
+	change("approvers", url.Values{"op": {"exit"}, "exit": {"tag:router"}})
+
+	// headscale's refusals and the local ones leave the draft alone.
+	before := u.s.DraftText()
+	refusedTab("ssh", url.Values{"op": {"save"}, "rule": {"new"}, "action": {"accept"}, "src": {"anna@"}, "dst": {"nas"}, "users": {"root"}}, `invalid dst`)
+	refusedTab("rules", url.Values{"op": {"save"}, "rule": {"new"}, "src": {"autogroup:shared"}, "dst": {"*:*"}}, "autogroup not supported for ACL sources")
+	refusedTab("tags", url.Values{"op": {"delete"}, "name": {"tag:server"}}, "tag:server is still used in")
+	refusedTab("approvers", url.Values{"op": {"save"}, "name": {"192.168.1.1/24"}, "list": {"tag:router"}}, "use 192.168.1.0/24")
+	if u.s.DraftText() != before {
+		t.Fatal("a refused change reached the draft")
+	}
+
+	change("groups", url.Values{"op": {"save"}, "old": {"group:kids"}, "name": {"group:children"}, "list": {"bob@"}})
+	change("rules", url.Values{"op": {"up"}, "rule": {"2"}})
+
+	// Nothing is on the server yet.
+	if p, _ := c.Policy(ctx); p.Text != start {
+		t.Fatalf("structured changes reached headscale before the review:\n%s", p.Text)
+	}
+
+	w := u.do(http.MethodGet, "/policy?review=1", nil)
+	if !strings.Contains(w.Body.String(), "Changes to save") || !strings.Contains(w.Body.String(), "10 unsaved changes") {
+		t.Fatalf("review:\n%.3000s", w.Body)
+	}
+	form := policyForm(t, w)
+	form.Set("op", "save")
+	form.Set("draft", "1")
+	form.Set("policy", u.s.DraftText())
+	u.redirect("/policy", form, "/policy?done=policy-saved")
+
+	p, err := c.Policy(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"// home", "// the admin", "// admins anywhere",
+		`"grants": [{"src": ["group:admins"], "dst": ["tag:server"], "ip": ["*"]}],`,
+		`"group:children": ["bob@"]`, `"src": ["group:children"]`, `"dst": ["nas:445", "tag:server:80,443"]`,
+		`"tag:router": ["group:admins"]`, `"nas": "192.168.1.10"`, `"checkPeriod": "12h"`,
+		`"192.168.1.0/24": ["tag:router"]`, `"exitNode": ["tag:router"]`,
+	} {
+		if !strings.Contains(p.Text, want) {
+			t.Errorf("saved policy lacks %s:\n%s", want, p.Text)
+		}
+	}
+	if strings.Index(p.Text, `"src": ["group:children"]`) > strings.Index(p.Text, "// admins anywhere") {
+		t.Errorf("the children's rule was not moved before the admins' rule:\n%s", p.Text)
+	}
+	if u.s.DraftText() != "" {
+		t.Error("draft kept after saving")
+	}
+	t.Logf("saved policy:\n%s", p.Text)
+}

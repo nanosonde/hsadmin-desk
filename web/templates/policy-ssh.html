@@ -1,0 +1,83 @@
+{{define "content"}}
+{{template "alerts" .}}
+{{- with .PolicyTab}}
+{{template "policy-head" .}}
+{{- if and .CanEdit .Form.Open}}
+<section class="panel tab-form-panel" id="edit" aria-labelledby="h-edit">
+  <h2 id="h-edit">{{if .Form.New}}New SSH rule{{else}}Change SSH rule {{.Form.Num}}{{end}}</h2>
+  <form method="post" action="/policy/ssh" class="tab-form" hx-disabled-elt="find button">
+    <input type="hidden" name="rev" value="{{.Rev}}">
+    <input type="hidden" name="op" value="save">
+    <input type="hidden" name="rule" value="{{if .Form.New}}new{{else}}{{.Form.Num}}{{end}}">
+    <div class="tab-columns">
+      <div class="tab-field">
+        <label class="form-label" for="f-action">Login</label>
+        <select class="form-select{{if eq .Form.Field "action"}} is-invalid{{end}}" id="f-action" name="action">
+          <option value="accept"{{if eq .Form.Action "accept"}} selected{{end}}>Allow</option>
+          <option value="check"{{if eq .Form.Action "check"}} selected{{end}}>Allow after the user logs in again (check)</option>
+        </select>
+      </div>
+      <div class="tab-field">
+        <label class="form-label" for="f-period">Check period <span class="optional">for check only</span></label>
+        <input class="form-control mono{{if eq .Form.Field "period"}} is-invalid{{end}}" id="f-period" name="period" value="{{.Form.Period}}" maxlength="20" autocomplete="off" spellcheck="false" placeholder="12h">
+        <div class="form-text">How long a check lasts, e.g. <span class="mono">12h</span>; empty for headscale's default.</div>
+      </div>
+    </div>
+    <div class="tab-columns tab-columns-3">
+      <div class="tab-field">
+        <label class="form-label" for="f-src">Who</label>
+        <textarea class="form-control mono{{if eq .Form.Field "src"}} is-invalid{{end}}" id="f-src" name="src" rows="4" autocomplete="off" spellcheck="false" placeholder="group:admins">{{.Form.Src}}</textarea>
+        <div class="form-text">Users, groups or tags, one per line.</div>
+        {{template "suggest" .SuggestSrc}}
+      </div>
+      <div class="tab-field">
+        <label class="form-label" for="f-dst">To which machines</label>
+        <textarea class="form-control mono{{if eq .Form.Field "dst"}} is-invalid{{end}}" id="f-dst" name="dst" rows="4" autocomplete="off" spellcheck="false" placeholder="autogroup:self">{{.Form.Dst}}</textarea>
+        <div class="form-text"><span class="mono">autogroup:self</span> means the user's own machines.</div>
+        {{template "suggest" .SuggestDst}}
+      </div>
+      <div class="tab-field">
+        <label class="form-label" for="f-users">As local user</label>
+        <textarea class="form-control mono{{if eq .Form.Field "users"}} is-invalid{{end}}" id="f-users" name="users" rows="4" autocomplete="off" spellcheck="false" placeholder="autogroup:nonroot">{{.Form.Users}}</textarea>
+        <div class="form-text">Login names on the machine; <span class="mono">autogroup:nonroot</span> is any but root.</div>
+        {{template "suggest" .SuggestUsers}}
+      </div>
+    </div>
+    {{template "form-buttons" .}}
+  </form>
+</section>
+{{- end}}
+{{- if not .ParseError}}
+<div class="table-card">
+  <table class="table list rules mb-0">
+    <thead><tr><th scope="col">#</th><th scope="col">Login</th><th scope="col">Who</th><th scope="col">To</th><th scope="col">As</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">Actions</span></th>{{end}}</tr></thead>
+    <tbody>
+    {{- range .Rules}}
+    <tr id="rule-{{.Num}}">
+      <td class="rule-num">{{.Num}}</td>
+      <td>{{with .Comment}}<div class="rule-comment">{{.}}</div>{{end}}{{if eq .Action "check"}}After a check{{with .CheckPeriod}} <span class="sub-inline">({{.}})</span>{{end}}{{else if eq .Action "accept"}}Allowed{{else}}<span class="mono">{{.Action}}</span>{{end}}{{with .Other}}<div class="sub">Also has {{range $i, $o := .}}{{if $i}}, {{end}}<span class="mono">{{$o}}</span>{{end}}.</div>{{end}}</td>
+      <td>{{template "entries" .Src}}</td>
+      <td>{{template "entries" .Dst}}</td>
+      <td>{{template "entries" .Users}}</td>
+      {{- if $.PolicyTab.CanEdit}}
+      <td class="row-actions">
+        <a class="btn btn-sm btn-outline-secondary" href="/policy/ssh?edit={{.Num}}">Change</a>
+        <form method="post" action="/policy/ssh" hx-disabled-elt="find button">
+          <input type="hidden" name="rev" value="{{$.PolicyTab.Rev}}">
+          <input type="hidden" name="rule" value="{{.Num}}">
+          <button class="btn btn-sm btn-outline-secondary" type="submit" name="op" value="up"{{if .First}} disabled{{end}} aria-label="Move SSH rule {{.Num}} up">↑</button>
+          <button class="btn btn-sm btn-outline-secondary" type="submit" name="op" value="down"{{if .Last}} disabled{{end}} aria-label="Move SSH rule {{.Num}} down">↓</button>
+          <button class="btn btn-sm btn-outline-danger" type="submit" name="op" value="delete" aria-label="Delete SSH rule {{.Num}}">Delete</button>
+        </form>
+      </td>
+      {{- end}}
+    </tr>
+    {{- else}}
+    <tr><td colspan="6" class="empty">No SSH rules: Tailscale SSH logins are refused.</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+</div>
+{{- end}}
+{{- end}}
+{{end}}

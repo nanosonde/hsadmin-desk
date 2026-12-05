@@ -29,12 +29,16 @@
     <h2 id="h-tags">Tags</h2>
     <p class="panel-help">Separate tags with spaces; <span class="mono">tag:</span> is added if missing. A tag needs an owner in the policy's tagOwners.
       {{- if .Tagged}} A tagged machine keeps at least one tag.{{else}} <strong>Tagging hands the machine from {{.Row.User}} to its tags</strong>, and it cannot go back to having no tags.{{end}}</p>
+    <div class="tab-field">
     <form method="post" action="/machines/{{.ID}}" class="inline-form" hx-disabled-elt="find button">
       <input type="hidden" name="op" value="tags">
       <label class="visually-hidden" for="tags">Tags</label>
       <input class="form-control mono{{if eq .Section "tags"}} is-invalid{{end}}" id="tags" name="tags" value="{{.TagsInput}}" placeholder="tag:server" autocomplete="off" spellcheck="false">
       <button class="btn btn-primary" type="submit">Save tags</button>
     </form>
+    {{- if .TagOptions}}{{template "suggest" .TagOptions}}
+    {{- else if .PolicyRead}}<p class="panel-help mt-2 mb-0">{{if .Tags}}The policy has no other tags.{{else}}The policy has no tags yet.{{end}} <a href="/policy/tags?edit=new">Add a tag owner</a>.</p>{{end}}
+    </div>
   </section>
 
   <section class="panel" aria-labelledby="h-routes">

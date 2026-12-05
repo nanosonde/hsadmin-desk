@@ -255,9 +255,12 @@ func main() {
 		must(chromedp.Run(ctx, chromedp.Evaluate(fmt.Sprintf("%s.setValue(%q)", cmJS, text), nil)), "set editor text")
 	}
 	click := func(sel, what string) { must(chromedp.Run(ctx, chromedp.Click(sel, chromedp.ByQuery)), what) }
-	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/policy"]`, chromedp.ByQuery)), "nav Policy")
+	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/policy/rules"]`, chromedp.ByQuery)), "nav Policy")
+	err = waitJS(ctx, "location.pathname === '/policy/rules' && !!document.querySelector('.policy-tabs')", 10*time.Second)
+	check(err == nil, "Policy opens on the Rules tab")
+	must(chromedp.Run(ctx, chromedp.Click(`.policy-tabs a[href="/policy"]`, chromedp.ByQuery)), "tab Text")
 	err = waitJS(ctx, "location.pathname === '/policy' && !!document.querySelector('.CodeMirror')", 10*time.Second)
-	check(err == nil && eval[int](ctx, "window.__marker || 0") == 43, "policy page opens boosted with CodeMirror")
+	check(err == nil && eval[int](ctx, "window.__marker || 0") == 43, "text tab opens boosted with CodeMirror")
 	check(strings.Contains(eval[string](ctx, "document.querySelector('main').textContent"), "headscale has no policy yet"), "no policy yet is explained")
 	check(eval[string](ctx, "getComputedStyle(document.querySelector('#policy')).display") == "none", "textarea replaced by the editor")
 
@@ -314,7 +317,43 @@ func main() {
 	err = waitJS(ctx, "location.search === '?done=policy-saved' && "+cmJS+".getValue() === "+fmt.Sprintf("%q", first), 10*time.Second)
 	check(err == nil, "restored version saved")
 
-	// 9. A second browser profile without the cookie is refused.
+	// 9. Phase 3b: structured tabs. A group and a rule go into the draft
+	// (suggestion buttons fill the lists), then one review saves both.
+	click(`.policy-tabs a[href="/policy/groups"]`, "tab Groups")
+	must(waitJS(ctx, "location.pathname === '/policy/groups' && !!document.querySelector('.head-actions a')", 10*time.Second), "groups tab")
+	click(`.head-actions a`, "new group")
+	err = waitJS(ctx, "!!document.querySelector('#f-name') && !!document.querySelector('.suggest button[data-value=\"anna@\"]')", 10*time.Second)
+	check(err == nil, "new group form offers the server's users")
+	must(chromedp.Run(ctx, chromedp.SetValue(`#f-name`, "family", chromedp.ByQuery)), "group name")
+	click(`.suggest button[data-value="anna@"]`, "suggest anna@")
+	click(`.suggest button[data-value="anna@"]`, "suggest anna@ again")
+	check(eval[string](ctx, "document.querySelector('#f-list').value") == "anna@\n", "suggestion adds a line once: %q", eval[string](ctx, "document.querySelector('#f-list').value"))
+	click(`.tab-form button[type="submit"]`, "add group")
+	err = waitJS(ctx, "location.search === '?done=draft' && !!document.querySelector('.draft-bar') && document.querySelector('.draft-bar').textContent.includes('Added group group:family')", 10*time.Second)
+	check(err == nil && eval[int](ctx, "window.__marker || 0") == 43, "group added to the draft, page not reloaded")
+	_ = chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90))
+	_ = os.WriteFile("/out/policy-groups.png", shot, 0o644)
+
+	click(`.policy-tabs a[href="/policy/rules"]`, "tab Rules")
+	must(waitJS(ctx, "location.pathname === '/policy/rules' && !!document.querySelector('.head-actions a')", 10*time.Second), "rules tab")
+	click(`.head-actions a`, "new rule")
+	must(waitJS(ctx, "!!document.querySelector('#f-src')", 10*time.Second), "rule form")
+	click(`#f-src ~ .suggest button[data-value="group:family"]`, "suggest source")
+	click(`#f-dst ~ .suggest button[data-value="tag:server:*"]`, "suggest destination")
+	click(`.tab-form button[type="submit"]`, "add rule")
+	err = waitJS(ctx, "location.search === '?done=draft' && document.querySelectorAll('tbody tr[id^=rule-]').length === 2 && document.querySelector('.draft-bar h2').textContent.includes('2 unsaved changes')", 10*time.Second)
+	check(err == nil, "rule added: two rules, two unsaved changes")
+	_ = chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90))
+	_ = os.WriteFile("/out/policy-rules.png", shot, 0o644)
+
+	click(`.draft-actions a[href="/policy?review=1"]`, "review draft")
+	err = waitJS(ctx, "!!document.querySelector('#review') && !!document.querySelector('.CodeMirror') && !!document.querySelector('input[name=draft]')", 10*time.Second)
+	check(err == nil, "draft opens as a review in the text editor")
+	click(`button[value="save"]`, "save draft")
+	err = waitJS(ctx, "location.search === '?done=policy-saved' && !document.querySelector('.draft-bar') && "+cmJS+".getValue().includes('\"group:family\": [\"anna@\"]') && "+cmJS+".getValue().startsWith('// family tailnet')", 10*time.Second)
+	check(err == nil, "draft saved with the comments kept; draft gone")
+
+	// 10. A second browser profile without the cookie is refused.
 	ctx2, cancel2 := chromedp.NewContext(ctx, chromedp.WithNewBrowserContext())
 	defer cancel2()
 	var body string

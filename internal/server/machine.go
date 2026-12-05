@@ -35,9 +35,13 @@ type machineView struct {
 	// Exit node: announced by the device and/or approved.
 	ExitAnnounced bool
 	ExitApproved  bool
-	ExpiryDate    string // value for the date field, YYYY-MM-DD
-	MinDate       string
-	NeverExpires  bool
+	// TagOptions are the policy's tags the machine does not carry yet;
+	// PolicyRead says whether the policy could be read for them.
+	TagOptions   []suggestion
+	PolicyRead   bool
+	ExpiryDate   string // value for the date field, YYYY-MM-DD
+	MinDate      string
+	NeverExpires bool
 	// Section names the form an Error belongs to.
 	Section string
 }
@@ -125,10 +129,30 @@ func (s *Server) renderMachine(w http.ResponseWriter, v machineView, notice, err
 }
 
 func (s *Server) handleMachine(w http.ResponseWriter, r *http.Request) {
-	if s.needClient(w, r) == nil {
+	c := s.needClient(w, r)
+	if c == nil {
 		return
 	}
-	s.renderMachine(w, s.machineView(s.poller.Snapshot(), r.PathValue("id")), noticeFrom(r), "")
+	v := s.machineView(s.poller.Snapshot(), r.PathValue("id"))
+	s.addTagOptions(r, c, &v)
+	s.renderMachine(w, v, noticeFrom(r), "")
+}
+
+// addTagOptions offers the tags that have owners in the saved policy.
+func (s *Server) addTagOptions(r *http.Request, c *headscale.Client, v *machineView) {
+	if !v.Found {
+		return
+	}
+	d := s.savedPolicy(r, c)
+	if d == nil {
+		return
+	}
+	v.PolicyRead = true
+	for _, t := range d.Policy().TagOwners {
+		if !slices.Contains(v.Tags, t.Tag) {
+			v.TagOptions = append(v.TagOptions, suggestion{t.Tag, "tag"})
+		}
+	}
 }
 
 // handleMachineOverview is the live part of the machine page.
@@ -159,6 +183,7 @@ func (s *Server) handleMachineAction(w http.ResponseWriter, r *http.Request) {
 	}
 	fail := func(msg string) {
 		v.Section = op
+		s.addTagOptions(r, c, &v)
 		s.renderMachine(w, v, "", msg)
 	}
 

@@ -1,12 +1,12 @@
 {{define "content"}}
-<nav class="crumbs" aria-label="Breadcrumb"><a href="/policy">Policy</a> /</nav>
 {{template "alerts" .}}
 <div class="page-head">
   <div>
-    <h1>Policy history</h1>
+    <h1>Policy</h1>
     <p class="page-sub">Versions saved through hsadmin-desk, and the version each save replaced when it was not here yet. Kept on this computer: the newest 200.</p>
   </div>
 </div>
+{{template "policy-tabs" "history"}}
 
 <div class="table-card">
   <table class="table list mb-0">

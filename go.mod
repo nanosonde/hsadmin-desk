@@ -2,7 +2,10 @@ module github.com/nanosonde/hsadmin-desk
 
 go 1.27
 
-require github.com/zalando/go-keyring v0.2.8
+require (
+	github.com/tailscale/hujson v0.0.0-20261128205455-cb690bbf4833
+	github.com/zalando/go-keyring v0.2.8
+)
 
 require (
 	github.com/danieljoos/wincred v1.2.3 // indirect

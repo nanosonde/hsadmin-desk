@@ -5,11 +5,12 @@ made for homelab and family tailnets. It is one file per platform: start it
 and it opens in your browser. There is nothing to install on the server and
 no Node.js or Docker needed to run it.
 
-**Status: early development (phase 3a).** It shows your machines live and
+**Status: early development (phase 3b).** It shows your machines live and
 manages machines (rename, tags, routes and exit nodes, key expiry, delete,
-registering new devices), users, pre-auth keys and the ACL policy (raw
-HuJSON editor with check, diff, conflict detection and a history). The
-structured policy tabs follow; see [docs/PLAN.md](docs/PLAN.md).
+registering new devices), users, pre-auth keys and the ACL policy (tabs for
+rules, groups, tag owners, hosts, SSH and auto-approvers, plus the raw
+HuJSON text, with check, diff, conflict detection and a history). German,
+dark mode and polish follow; see [docs/PLAN.md](docs/PLAN.md).
 
 Supported headscale version: **0.29.x**.
 
@@ -42,7 +43,16 @@ Starting the program again while it runs just opens another browser window.
 
 ### Editing the policy
 
-**Policy** shows headscale's ACL policy in an editor. **Check** asks
+**Policy** shows headscale's ACL policy in tabs: **Rules** (who may connect
+to what), **Groups**, **Tag owners**, **Hosts**, **SSH** and
+**Auto-approvers**. Each entry can be added, changed or deleted; list fields
+take one entry per line and offer your users, groups, tags and hosts as
+buttons. headscale checks every change, but nothing is saved yet: the
+changes are collected until you click **Review and save**, which shows them
+as one diff. Comments and the layout of the policy file are kept, and
+renaming a group, tag or host also renames every use of it.
+
+The **Text** tab shows the whole policy as HuJSON. **Check** asks
 headscale whether it would accept the text; **Review changes** also shows
 what changes against the server's version, and **Save policy** applies it
 to all machines at once. If someone changed the policy after you opened it,

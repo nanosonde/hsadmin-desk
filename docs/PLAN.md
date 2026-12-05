@@ -1,7 +1,7 @@
 # hsadmin-desk: plan and decisions
 
-Status: phase 1 started 2026-12-04; phase 2 done the same day; phase 3a
-done 2026-12-05. This file records what was decided and why,
+Status: phase 1 started 2026-12-04; phase 2 done the same day; phases 3a
+and 3b done 2026-12-05. This file records what was decided and why,
 so work can continue without the original conversation.
 
 ## Goal
@@ -61,8 +61,10 @@ the ideas are reused, none of its code:
   - the **SSE extension** for live push;
   - `hx-swap-oob` to update several fragments at once.
 - **Bootstrap 5.3** with `data-bs-theme` dark mode, and Bootstrap Icons.
-- **CodeMirror 5** (prebuilt files, no bundler) for the raw editor, and
-  Sortable.js for reordering rules.
+- **CodeMirror 5** (prebuilt files, no bundler) for the raw editor. Rules
+  are reordered with ↑/↓ buttons (plain forms) instead of Sortable.js.
+- **`tailscale/hujson`** (BSD-3) parses the policy for the structured tabs;
+  `internal/policy` edits its syntax tree so comments and layout survive.
 - go-i18n with `de` and `en`.
 - Frontend files are **vendored and pinned**. `scripts/vendor.sh` downloads
   them from the npm registry, checks the sha512 integrity value, and records
@@ -129,6 +131,24 @@ The API key is full admin over the VPN, because headscale keys have no scopes.
     tag that machines still carry is accepted.
   - Requests over 4 MiB: 429 (gRPC message size).
   - There is no compare-and-set: optimistic locking is client-side only.
+- **Policy format** (measured with `policy/check` on 0.29.8 in phase 3b):
+  - Top-level keys accepted: `groups`, `tagOwners`, `hosts`, `acls`, `ssh`,
+    `autoApprovers`, `grants`, `nodeAttrs` (but e.g. `funnel` is "not yet
+    supported"), `tests` (evaluated: a failing test refuses the policy),
+    `sshTests`. Unknown keys (`derpMap`, `postures`, `ipsets`, `foo`) and
+    duplicate keys are refused.
+  - Users are `name@` or the e-mail-like name (`bob@example.com`); a bare
+    `anna` is read as an undefined host. Users are not checked to exist.
+  - Groups must start with `group:` and may be empty; groups in groups are
+    refused ("group members cannot be recursive").
+  - Tag owners and auto-approvers take users, groups and tags; autogroups
+    are refused ("invalid owner format", "invalid auto approver format").
+  - ACL `action` must be `accept`; `proto` takes names and numbers; `dst`
+    needs `:ports` (`*`, lists, ranges); `src` must not have ports; hosts may
+    be a bare IP or a prefix. Autogroups in sources: `member`, `tagged`
+    (and `danger-all`); `self` and `internet` work in destinations.
+  - SSH `dst` may be users, groups, tags or `autogroup:self`, but not a
+    host ("invalid dst"); `check` takes `checkPeriod`.
 - **Pending registrations are not listed** by the v1 API (checked against
   the swagger at `/swagger/v1/openapiv2.json` in phase 2). A device waiting
   after `tailscale up` shows a link `…/register/hskey-authreq-…`; the user
@@ -189,7 +209,7 @@ The API key is full admin over the VPN, because headscale keys have no scopes.
 | **1** (done, see open points) | Skeleton: launcher (loopback, token, browser, single instance), first-run setup (URL + key into keyring), 0.29 client, layout, **machine list with live status (SSE)**, Docker-based build, CI cross-builds, integration tests against real headscale 0.29.8 |
 | **2** (done) | Actions on machines, users, pre-auth keys and routes; pending-device approval |
 | **3a** (done) | Raw ACL editor: check, diff, optimistic lock, save, history, rollback |
-| 3b | Structured ACL tabs with suggestions; comment-preserving edits via `tailscale/hujson` |
+| **3b** (done) | Structured ACL tabs with suggestions; comment-preserving edits via `tailscale/hujson` |
 | 4 | German and English, dark mode, polish, key-expiry warnings, release workflow, docs |
 | 5 | headscale 0.30 client (OpenAPI-generated) and version detection |
 
@@ -290,8 +310,9 @@ series and Go version changes read from the previous release's
   link, delete, user and key creation, copy button, key expiry.
 
 **Moved on:**
-- "See group membership" on the user page needs the parsed policy: phase 3b.
-- The tags field is free text; suggestions from `tagOwners` come with
+- "See group membership" on the user page needs the parsed policy: done in
+  phase 3b.
+- The tags field is free text; suggestions from `tagOwners`: done in
   phase 3b.
 - Adding routes the device does not announce is not offered (headscale
   would accept them).
@@ -346,4 +367,75 @@ series and Go version changes read from the previous release's
 - CodeMirror's token colours are not adapted to dark mode yet (phase 4).
 - The lock cannot catch a change made between our check and our PUT
   (no compare-and-set in the API).
+
+## Phase 3b: status (2026-12-05, fifth session)
+
+**Done:**
+- `internal/policy` (uses `tailscale/hujson`): `Parse` → `Doc`; `Policy()`
+  is the model of `groups`, `tagOwners`, `hosts`, `acls`, `ssh`,
+  `autoApprovers` (`routes`, `exitNode`), in file order, with each entry's
+  leading and same-line comments; other sections are listed by name
+  (`Other`), unexpected shapes are reported (`Odd`) and left alone.
+  Edits (`SetGroup`, `SetTagOwner`, `SetHost`, `SetACL`, `SetSSH`,
+  `SetRoute`, `SetExitNode`, deletes, `MoveACL`/`MoveSSH`) work on the
+  syntax tree, not via JSON Patch: hujson's `Patch` inserts values without
+  any whitespace and `move` breaks comment indentation (tried). Rules:
+  - a comment on the same line after a comma belongs to the entry before
+    it (hujson stores it in the next entry's `BeforeExtra`); `split` keeps
+    it with that entry on delete and move;
+  - new entries copy the indentation of their siblings; an empty container
+    gets the document's indent unit and trailing-comma style; one-line
+    containers and one-line rules stay on one line; compact documents stay
+    compact;
+  - string lists keep entries that stay (with their comments) and are
+    rebuilt only when the order changes;
+  - renaming a group, tag or host rewrites every string value equal to it
+    or starting with `name:` (destinations), never object keys or comments;
+  - deleting the last entry of `groups`/`tagOwners`/`hosts`/routes removes
+    the then empty section (adding the first created it); `acls: []` stays.
+  Tests: golden outputs, plus 3000 random edit sequences on five documents
+  of different styles checked against a plain-map model (meaning equal,
+  never new comments).
+- Server (`internal/server/policyedit.go`): `GET/POST /policy/{tab}` for
+  `rules`, `groups`, `tags`, `hosts`, `ssh`, `approvers`; `POST
+  /policy/draft` (discard). Every change: page revision (`rev`, hash of the
+  text the page showed) must match, local checks (name patterns, members
+  are users, owners are users/groups/tags, destinations have ports,
+  networks are canonical, SSH check period), "still used in N places"
+  before deleting a group/tag/host, then headscale's `policy/check` on the
+  whole result. Only then it goes into the **draft**: one per program, in
+  memory, with the lock token of the server version it started from and a
+  list of change descriptions. A draft that ends up equal to the server's
+  policy is dropped. The draft is saved through the text editor
+  (`/policy?review=1`, hidden `draft=1`): same diff, lock, history; the
+  draft is cleared after a successful save.
+- The tab bar includes **Text** (`/policy`, shows the draft when there is
+  one) and **History**. The nav opens `/policy/rules`.
+- Suggestions are buttons (`.suggest button[data-value]`, `app.js` appends a
+  line, or a space-separated word for an input); no datalist except for
+  protocols. Entries are shown as coloured chips by kind; users that do not
+  exist are struck through.
+- Warnings: unknown users (headscale accepts them), no rules (deny all once
+  saved), machine tags without owner.
+- Machine page: tag buttons from the saved policy's `tagOwners`. User page:
+  groups the user is in, how often the policy names the user, and a
+  reminder in the rename panel.
+- Tests: server tests (edit, refusals, stale page, rename, move, review and
+  save of the draft, stale draft, undo, discard, file mode, warnings,
+  machine/user pages); `TestPolicyTabsAgainstHeadscale` (every tab against
+  headscale 0.29.8, refusals from headscale and local ones, saved text
+  keeps comments and `grants`); browser check section 9, now 66 checks (group and rule
+  via suggestion buttons, draft bar, review and save).
+
+**Open:**
+- A stale draft (server changed after the first structured change) is not
+  rebased: the review shows that saving would undo the other change, and the
+  user discards and redoes. Replaying the recorded changes would need them
+  stored as operations with a check of the entries they touched.
+- The draft lives in memory: quitting the program loses unsaved changes.
+- `grants`, `nodeAttrs` and `tests` are edited only as text.
+- Renaming a user does not offer to rename `name@` in the policy (the
+  user page reminds of it; the warnings show the stale name).
+- Still from 3a: no warning when leaving the text editor with unsaved
+  edits; CodeMirror colours in dark mode (phase 4).
 

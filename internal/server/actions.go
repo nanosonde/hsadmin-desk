@@ -36,6 +36,9 @@ var notices = map[string]string{
 	"policy-saved":           "Policy saved. headscale applies it to all machines at once.",
 	"policy-saved-nohistory": "Policy saved, but it could not be added to the local history (see the log).",
 	"nothing":                "Nothing changed.",
+	"draft":                  "Change added. It is not saved yet: review and save the policy when you are done.",
+	"draft-undone":           "Your changes now match the saved policy: there is nothing left to save.",
+	"draft-discarded":        "Your unsaved policy changes were discarded.",
 	"missing-node":           "This machine no longer exists.",
 	"missing-user":           "This user no longer exists.",
 }

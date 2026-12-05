@@ -60,6 +60,22 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
   the server's and loaded into the editor to restore it.
 - headscale in `policy.mode: file` is detected: the policy can be checked
   but not saved, and the page explains how to switch to database mode.
+- Structured policy tabs: **Rules**, **Groups**, **Tag owners**, **Hosts**,
+  **SSH** and **Auto-approvers** (routes and exit nodes) list their entries
+  and add, change, delete and (for rules) reorder them. Lists offer the
+  server's users and the policy's groups, tags and hosts as one-click
+  suggestions. Renaming a group, tag or host also changes every place that
+  uses it; one still in use cannot be deleted.
+- Changes made on the tabs are checked by headscale one by one and collected
+  as unsaved changes; **Review and save** shows them all as one diff and
+  saves them through the same check, conflict detection and history as the
+  text editor. Comments, layout and sections the tabs do not edit (such as
+  `grants` and `tests`) stay as they are.
+- Policy warnings: users the policy names that do not exist on the server,
+  a policy without rules, and tags machines carry that have no owner.
+- Machine page: the tags field offers the tags that have owners in the
+  policy. User page: the groups the user is in and how often the policy
+  names the user, with a reminder when renaming such a user.
 
 ### Fixed
 

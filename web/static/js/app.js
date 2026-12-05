@@ -11,18 +11,19 @@
     if (!el) return;
     var text = 'value' in el ? el.value : el.textContent;
     var label = btn.textContent;
+    var root = document.documentElement;
     var done = function (msg) {
       btn.textContent = msg;
       setTimeout(function () { btn.textContent = label; }, 2000);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { done('Copied'); }, function () {
+      navigator.clipboard.writeText(text).then(function () { done(root.getAttribute('data-copied')); }, function () {
         if (el.select) el.select();
-        done('Selected: copy it');
+        done(root.getAttribute('data-select-copy'));
       });
     } else if (el.select) {
       el.select();
-      done('Selected: copy it');
+      done(root.getAttribute('data-select-copy'));
     }
   });
 
@@ -63,7 +64,7 @@
         // Tab indents; Esc then Tab leaves the editor (keyboard users).
         extraKeys: { Esc: function (c) { c.getInputField().blur(); } }
       });
-      cm.on('change', function () { cm.save(); });
+      cm.on('change', function () { cm.save(); ta.form && ta.form.setAttribute('data-dirty', ''); });
       if (ta.classList.contains('is-invalid')) cm.getWrapperElement().classList.add('is-invalid');
       var line = parseInt(ta.getAttribute('data-error-line'), 10);
       if (line > 0 && line <= cm.lineCount()) {
@@ -92,6 +93,32 @@
   } else {
     document.addEventListener('DOMContentLoaded', function () { initEditors(document); });
   }
+
+  // Leaving the text editor with unsaved edits asks first: for links and
+  // boosted navigation (htmx), and for closing or reloading the tab. Sending
+  // the form itself is not leaving.
+  function dirtyForm() {
+    var f = document.getElementById('policy-form');
+    return f && f.hasAttribute('data-dirty') ? f : null;
+  }
+  var leaving = false;
+  document.addEventListener('submit', function (ev) {
+    if (ev.target.id === 'policy-form') leaving = true;
+  }, true);
+  document.addEventListener('htmx:confirm', function (ev) {
+    var elt = ev.detail && ev.detail.elt;
+    if (!dirtyForm() || leaving || (elt && elt.closest && elt.closest('#policy-form'))) return;
+    if (!window.confirm(document.documentElement.getAttribute('data-leave-unsaved'))) {
+      ev.preventDefault();
+    }
+  });
+  document.addEventListener('htmx:afterSettle', function () { leaving = false; });
+  window.addEventListener('beforeunload', function (ev) {
+    if (dirtyForm() && !leaving) {
+      ev.preventDefault();
+      ev.returnValue = '';
+    }
+  });
 
   // Read-only fields with class select-all select their text on focus.
   document.addEventListener('focusin', function (ev) {

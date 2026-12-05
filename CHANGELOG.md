@@ -76,8 +76,20 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
 - Machine page: the tags field offers the tags that have owners in the
   policy. User page: the groups the user is in and how often the policy
   names the user, with a reminder when renaming such a user.
+- German user interface. The language follows the browser, or is chosen
+  under **Settings**; messages from headscale itself stay in English.
+- Dark mode, following the system or chosen under **Settings**; the policy
+  editor's syntax colours are adapted too.
+- **Settings** (formerly **Connection**) also shows when the API key in use
+  expires, and suggests a new key of 90 days or less when it never expires
+  or lives longer. The header's expiry warning links there.
+- Machine list: filter **Expiring** shows machines whose key has expired or
+  expires within 14 days; the counts link to it.
+- Leaving the policy text editor with unsaved edits asks first.
 
 ### Fixed
 
+- The text editor's **Discard changes** link no longer makes htmx log an
+  error in the browser console.
 - Tagged machines no longer show headscale's pseudo user `tagged-devices`
   as their owner.

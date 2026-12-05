@@ -19,6 +19,10 @@ const fileName = "config.json"
 type Config struct {
 	// Server is the normalized headscale base URL, e.g. https://hs.example.net.
 	Server string `json:"server,omitempty"`
+	// Language is "de" or "en"; empty follows the browser.
+	Language string `json:"language,omitempty"`
+	// Theme is "light" or "dark"; empty follows the system.
+	Theme string `json:"theme,omitempty"`
 }
 
 // Dir returns the configuration directory: override if set, otherwise

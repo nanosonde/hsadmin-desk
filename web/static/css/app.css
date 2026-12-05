@@ -67,7 +67,9 @@ body {
   color: #fff3cd;
   padding: 3px 8px;
   border-radius: 6px;
+  text-decoration: none;
 }
+.key-warning:hover { color: #fff; }
 
 /* --- page --- */
 .app-main {
@@ -96,7 +98,7 @@ body {
 }
 
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.filter-search { width: 280px; }
+.filter-search { width: 300px; max-width: 100%; }
 
 /* --- machine table --- */
 .table-card {
@@ -385,3 +387,44 @@ button.entry:hover { border-color: var(--bs-border-color); }
 .exit-panel { margin-top: 18px; }
 .user-policy { margin: 18px 0; }
 .user-policy a.entry { text-decoration: none; }
+
+/* --- settings --- */
+.narrow > .panel h2 { margin-bottom: 10px; }
+.narrow > .panel .setup-form { border: 0; padding: 0; }
+.key-facts {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--bs-border-color);
+}
+.key-facts h3 { font-size: .9rem; font-weight: 600; margin: 0 0 4px; }
+.settings-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px 16px;
+  align-items: end;
+}
+.settings-submit { grid-column: 1 / -1; }
+.expiring-link { color: var(--bs-warning-text-emphasis); }
+
+/* --- dark mode: CodeMirror's default theme has light-only token colours --- */
+[data-bs-theme="dark"] .CodeMirror-cursor { border-left-color: var(--bs-body-color); }
+[data-bs-theme="dark"] .CodeMirror-linenumber { color: var(--bs-secondary-color); }
+[data-bs-theme="dark"] .CodeMirror-selected,
+[data-bs-theme="dark"] .CodeMirror-focused .CodeMirror-selected { background: #264f78; }
+[data-bs-theme="dark"] .CodeMirror-matchingbracket { color: #7ee787 !important; }
+[data-bs-theme="dark"] .CodeMirror-nonmatchingbracket { color: #ff7b72 !important; }
+[data-bs-theme="dark"] .cm-s-default .cm-keyword { color: #ff7b72; }
+[data-bs-theme="dark"] .cm-s-default .cm-atom { color: #79c0ff; }
+[data-bs-theme="dark"] .cm-s-default .cm-number { color: #79c0ff; }
+[data-bs-theme="dark"] .cm-s-default .cm-def,
+[data-bs-theme="dark"] .cm-s-default .cm-variable-2 { color: #d2a8ff; }
+[data-bs-theme="dark"] .cm-s-default .cm-comment { color: #8b949e; }
+[data-bs-theme="dark"] .cm-s-default .cm-string { color: #a5d6ff; }
+[data-bs-theme="dark"] .cm-s-default .cm-string-2 { color: #ffa657; }
+[data-bs-theme="dark"] .cm-s-default .cm-property { color: #7ee787; }
+[data-bs-theme="dark"] .cm-s-default .cm-meta,
+[data-bs-theme="dark"] .cm-s-default .cm-qualifier { color: #8b949e; }
+[data-bs-theme="dark"] .cm-s-default .cm-bracket { color: #c9d1d9; }
+[data-bs-theme="dark"] .cm-s-default .cm-error { color: #ff7b72; }
+[data-bs-theme="dark"] .editor-panel .CodeMirror-focused { border-color: #3d6fb6; box-shadow: 0 0 0 .2rem rgba(61, 111, 182, .35); }
+[data-bs-theme="dark"] .app-nav a.active { background: #3a4047; }

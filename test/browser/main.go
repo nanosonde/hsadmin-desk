@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/log"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 )
@@ -74,6 +75,7 @@ func main() {
 	defer cancel()
 
 	var problems []string
+	var dialogs []string // messages of JavaScript dialogs, which are declined
 	chromedp.ListenTarget(ctx, func(ev any) {
 		switch e := ev.(type) {
 		case *runtime.EventExceptionThrown:
@@ -86,6 +88,9 @@ func main() {
 				}
 				problems = append(problems, "console "+string(e.Type)+": "+strings.Join(parts, " "))
 			}
+		case *page.EventJavascriptDialogOpening:
+			dialogs = append(dialogs, e.Message)
+			go func() { _ = chromedp.Run(ctx, page.HandleJavaScriptDialog(false)) }()
 		case *log.EventEntryAdded:
 			problems = append(problems, fmt.Sprintf("log %s/%s: %s", e.Entry.Source, e.Entry.Level, e.Entry.Text))
 		}
@@ -158,11 +163,13 @@ func main() {
 	check(err == nil, "All filter shows both nodes")
 
 	// 6. Boosted navigation keeps the window and reconnects SSE.
-	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/setup"]`, chromedp.ByQuery)), "nav Connection")
+	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/setup"]`, chromedp.ByQuery)), "nav Settings")
 	err = waitJS(ctx, "location.pathname === '/setup' && !!document.querySelector('#server')", 5*time.Second)
-	check(err == nil && eval[int](ctx, "window.__marker || 0") == 43, "nav to Connection is boosted (no reload)")
+	check(err == nil && eval[int](ctx, "window.__marker || 0") == 43, "nav to Settings is boosted (no reload)")
 	check(eval[string](ctx, "document.querySelector('#server').value") == "http://127.0.0.1:18080", "setup form shows saved server")
-	check(!eval[bool](ctx, "/hskey-api-[A-Za-z0-9_]{6,}/.test(document.documentElement.outerHTML)"), "page source has no API key")
+	// The settings page shows the key's public prefix (hskey-api-<prefix>-…),
+	// never the secret after it.
+	check(!eval[bool](ctx, "/hskey-api-[A-Za-z0-9_]{6,}-[A-Za-z0-9_]{6,}/.test(document.documentElement.outerHTML)"), "page source has no API key")
 	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/machines"]`, chromedp.ByQuery)), "nav Machines")
 	err = waitJS(ctx, "location.pathname === '/machines' && !!document.querySelector('#node-2')", 5*time.Second)
 	check(err == nil, "back on Machines")
@@ -353,7 +360,65 @@ func main() {
 	err = waitJS(ctx, "location.search === '?done=policy-saved' && !document.querySelector('.draft-bar') && "+cmJS+".getValue().includes('\"group:family\": [\"anna@\"]') && "+cmJS+".getValue().startsWith('// family tailnet')", 10*time.Second)
 	check(err == nil, "draft saved with the comments kept; draft gone")
 
-	// 10. A second browser profile without the cookie is refused.
+	// 10. Phase 4: settings. German and dark mode, CodeMirror's dark
+	// colours, the API key's expiry, the warning when leaving unsaved
+	// edits; then back to following browser and system.
+	click(`.app-nav a[href="/setup"]`, "nav Settings")
+	err = waitJS(ctx, "location.pathname === '/setup' && !!document.querySelector('#language') && !!document.querySelector('#api-key')", 10*time.Second)
+	check(err == nil, "settings page shows language, theme and the API key in use")
+	check(strings.Contains(eval[string](ctx, "document.querySelector('#api-key').textContent"), "expires"), "API key expiry shown: %q", eval[string](ctx, "document.querySelector('#api-key').textContent.trim()"))
+	must(chromedp.Run(ctx,
+		chromedp.SetValue("#language", "de", chromedp.ByID),
+		chromedp.SetValue("#theme", "dark", chromedp.ByID)), "choose German, dark")
+	click(`.settings-form button[type="submit"]`, "save settings")
+	err = waitJS(ctx, "document.documentElement.lang === 'de' && document.documentElement.getAttribute('data-bs-theme') === 'dark' && location.search === '?done=settings' && document.querySelector('h1').textContent === 'Einstellungen'", 10*time.Second)
+	check(err == nil, "settings reload the page in German and dark")
+	check(strings.Contains(eval[string](ctx, "document.querySelector('.alert-success').textContent"), "Einstellungen gespeichert"), "notice in German")
+	dark := "(function(c){var m=c.match(/\\d+/g).map(Number);return m[0]+m[1]+m[2] < 200})(getComputedStyle(document.body).backgroundColor)"
+	check(eval[bool](ctx, dark), "dark background: %s", eval[string](ctx, "getComputedStyle(document.body).backgroundColor"))
+	must(chromedp.Run(ctx, chromedp.Evaluate("window.__marker = 44", nil)), "set marker")
+
+	click(`.app-nav a[href="/machines"]`, "nav Geräte")
+	err = waitJS(ctx, "location.pathname === '/machines' && document.querySelector('h1').textContent === 'Geräte' && !!document.querySelector('#state-expiring')", 10*time.Second)
+	check(err == nil, "machine list in German, with the expiring filter")
+	check(strings.Contains(eval[string](ctx, countsJS), "Geräte · "), "counts in German: %q", eval[string](ctx, countsJS))
+	_ = chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90))
+	_ = os.WriteFile("/out/machines-de-dark.png", shot, 0o644)
+
+	click(`.app-nav a[href="/policy/rules"]`, "nav Richtlinie")
+	must(waitJS(ctx, "location.pathname === '/policy/rules'", 10*time.Second), "rules tab (de)")
+	click(`.policy-tabs a[href="/policy"]`, "tab Text (de)")
+	err = waitJS(ctx, "location.pathname === '/policy' && !!document.querySelector('.CodeMirror .cm-string:not(.cm-property)')", 10*time.Second)
+	check(err == nil && eval[int](ctx, "window.__marker || 0") == 44, "text editor opens boosted")
+	// In JSON mode keys are "cm-string cm-property", values "cm-string".
+	value, key := "getComputedStyle(document.querySelector('.cm-string:not(.cm-property)')).color", "getComputedStyle(document.querySelector('.cm-property')).color"
+	check(eval[string](ctx, value) == "rgb(165, 214, 255)" && eval[string](ctx, key) == "rgb(126, 231, 135)", "CodeMirror uses the dark colours: values %s, keys %s", eval[string](ctx, value), eval[string](ctx, key))
+	check(eval[string](ctx, "getComputedStyle(document.querySelector('.CodeMirror')).backgroundColor") == eval[string](ctx, "getComputedStyle(document.querySelector('.panel')).backgroundColor"), "editor background follows the theme")
+	_ = chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90))
+	_ = os.WriteFile("/out/policy-de-dark.png", shot, 0o644)
+
+	saved := eval[string](ctx, cmJS+".getValue()")
+	edited := strings.Replace(saved, "family tailnet", "not saved", 1)
+	setPolicy(edited)
+	dialogsBefore := len(dialogs)
+	click(`.app-nav a[href="/machines"]`, "leave with unsaved edits")
+	time.Sleep(1500 * time.Millisecond)
+	check(len(dialogs) == dialogsBefore+1 && strings.Contains(dialogs[len(dialogs)-1], "ungespeicherte"), "leaving unsaved edits asks first (in German): %q", dialogs[dialogsBefore:])
+	check(eval[string](ctx, "location.pathname") == "/policy" && eval[string](ctx, cmJS+".getValue()") == edited, "declining keeps the page and the edits")
+	click(`.editor-actions a[href="/policy"]`, "undo text edits")
+	err = waitJS(ctx, "!!document.querySelector('.CodeMirror') && "+cmJS+".getValue() === "+fmt.Sprintf("%q", saved), 10*time.Second)
+	check(err == nil && len(dialogs) == dialogsBefore+1, "undo inside the editor does not ask and restores the saved text")
+
+	click(`.app-nav a[href="/setup"]`, "nav Einstellungen")
+	must(waitJS(ctx, "!!document.querySelector('#language')", 10*time.Second), "settings (de)")
+	must(chromedp.Run(ctx,
+		chromedp.SetValue("#language", "", chromedp.ByID),
+		chromedp.SetValue("#theme", "", chromedp.ByID)), "choose automatic")
+	click(`.settings-form button[type="submit"]`, "save automatic")
+	err = waitJS(ctx, "document.documentElement.lang === 'en' && document.documentElement.hasAttribute('data-theme-auto') && document.querySelector('h1').textContent === 'Settings'", 10*time.Second)
+	check(err == nil, "automatic language follows the browser (English) and the theme the system: %s", eval[string](ctx, "document.documentElement.getAttribute('data-bs-theme')"))
+
+	// 11. A second browser profile without the cookie is refused.
 	ctx2, cancel2 := chromedp.NewContext(ctx, chromedp.WithNewBrowserContext())
 	defer cancel2()
 	var body string

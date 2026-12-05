@@ -1,4 +1,4 @@
 {{define "alerts"}}
-{{- with .Notice}}<div class="alert alert-success" role="status">{{.}}</div>{{end}}
-{{- with .Error}}<div class="alert alert-danger" role="alert">{{.}}</div>{{end}}
+{{- with .Notice}}<div class="alert alert-success" role="status">{{t .}}</div>{{end}}
+{{- with .Error}}<div class="alert alert-danger" role="alert">{{t .}}</div>{{end}}
 {{- end}}

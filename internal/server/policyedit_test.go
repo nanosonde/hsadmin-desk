@@ -122,7 +122,7 @@ func TestPolicyTabsEditReviewSave(t *testing.T) {
 		t.Fatal("draft kept after saving it")
 	}
 	w = e.get(c, "/policy/rules")
-	if strings.Contains(w.Body.String(), "unsaved") {
+	if strings.Contains(w.Body.String(), "unsaved change") {
 		t.Error("draft bar after save")
 	}
 }

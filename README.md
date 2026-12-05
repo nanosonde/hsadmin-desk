@@ -5,12 +5,13 @@ made for homelab and family tailnets. It is one file per platform: start it
 and it opens in your browser. There is nothing to install on the server and
 no Node.js or Docker needed to run it.
 
-**Status: early development (phase 3b).** It shows your machines live and
+**Status: early development (phase 4).** It shows your machines live and
 manages machines (rename, tags, routes and exit nodes, key expiry, delete,
 registering new devices), users, pre-auth keys and the ACL policy (tabs for
 rules, groups, tag owners, hosts, SSH and auto-approvers, plus the raw
-HuJSON text, with check, diff, conflict detection and a history). German,
-dark mode and polish follow; see [docs/PLAN.md](docs/PLAN.md).
+HuJSON text, with check, diff, conflict detection and a history), in German
+or English, light or dark. See [docs/PLAN.md](docs/PLAN.md) for what comes
+next.
 
 Supported headscale version: **0.29.x**.
 
@@ -29,6 +30,23 @@ Supported headscale version: **0.29.x**.
    Manager, the macOS Keychain or the Linux Secret Service.
 
 Starting the program again while it runs just opens another browser window.
+
+### Settings
+
+**Settings** holds the connection (server address and API key) and the
+display choices:
+
+- **Language:** German or English. By default it follows the browser's
+  language (English if the browser prefers neither). Messages that come
+  from headscale itself stay in English.
+- **Appearance:** light or dark. By default it follows the system.
+- **API key in use:** when it expires. hsadmin-desk warns in the header
+  14 days before; a key that never expires, or lives longer than 90 days,
+  gets the commands to replace it.
+
+The **Expiring** filter on **Machines** lists the machines whose key has
+expired or expires within 14 days. Such a device must log in again; its
+page can extend the expiry or turn it off.
 
 ### Adding devices
 
@@ -72,7 +90,7 @@ with `headscale policy set -f <file>` after switching.
 | Flag | Default | Meaning |
 |---|---|---|
 | `-listen` | `127.0.0.1:47800` | Where the local UI listens. Loopback addresses only. |
-| `-config-dir` | your user config directory | Where `config.json`, `instance.json` and `policy-history/` live. |
+| `-config-dir` | your user config directory | Where `config.json` (server, language, theme), `instance.json` and `policy-history/` live. |
 | `-no-browser` | off | Print the sign-in link instead of opening a browser. |
 | `-poll` | `5s` | How often headscale is asked for changes. |
 | `-version` | | Print the version. |

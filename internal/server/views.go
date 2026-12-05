@@ -1,13 +1,13 @@
 package server
 
 import (
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/nanosonde/hsadmin-desk/internal/headscale"
+	"github.com/nanosonde/hsadmin-desk/internal/i18n"
 	"github.com/nanosonde/hsadmin-desk/internal/live"
 )
 
@@ -27,21 +27,21 @@ type statusView struct {
 	KeyWarning string
 }
 
-func (s *Server) statusView(snap live.Snapshot) statusView {
+func (s *Server) statusView(snap live.Snapshot, l i18n.Lang) statusView {
 	v := statusView{Configured: snap.Configured, Version: snap.Version}
 	if u := s.configuredServer(); u != nil {
 		v.Server = u.Host
 	}
 	if snap.Err != nil {
-		v.Err = snap.Err.Error()
+		v.Err = l.Err(snap.Err)
 	}
 	if k := snap.APIKey; k != nil && k.Expiration != nil && !k.Expiration.IsZero() {
 		left := k.Expiration.Sub(s.now())
 		switch {
 		case left <= 0:
-			v.KeyWarning = "API key expired"
+			v.KeyWarning = l.T("API key expired")
 		case left < warnBefore:
-			v.KeyWarning = "API key expires " + inDuration(left)
+			v.KeyWarning = l.T("API key expires %s", inDuration(l, left))
 		}
 	}
 	return v
@@ -50,12 +50,12 @@ func (s *Server) statusView(snap live.Snapshot) statusView {
 // filter is the machine list's search form.
 type filter struct {
 	Q     string
-	State string // "", "online" or "offline"
+	State string // "", "online", "offline" or "expiring"
 }
 
 func filterFrom(r *http.Request) filter {
 	f := filter{Q: strings.TrimSpace(r.URL.Query().Get("q")), State: r.URL.Query().Get("state")}
-	if f.State != "online" && f.State != "offline" {
+	if f.State != "online" && f.State != "offline" && f.State != "expiring" {
 		f.State = ""
 	}
 	if len(f.Q) > 200 {
@@ -64,8 +64,19 @@ func filterFrom(r *http.Request) filter {
 	return f
 }
 
-func (f filter) match(n headscale.Node) bool {
+// expiringSoon reports whether n's key has expired or expires within
+// warnBefore.
+func expiringSoon(n headscale.Node, now time.Time) bool {
+	exp := n.ExpiresAt()
+	return exp != nil && exp.Sub(now) < warnBefore
+}
+
+func (f filter) match(n headscale.Node, now time.Time) bool {
 	switch f.State {
+	case "expiring":
+		if !expiringSoon(n, now) {
+			return false
+		}
 	case "online":
 		if !n.Online {
 			return false
@@ -107,6 +118,7 @@ type machineRow struct {
 	Status      string
 	Expiry      string
 	ExpiryClass string
+	Expired     bool
 	Flash       bool
 }
 
@@ -116,18 +128,23 @@ type machinesView struct {
 	Configured bool
 	Total      int
 	Online     int
+	// Expiring counts machines whose key expired or expires soon.
+	Expiring int
 	// OOB adds the out-of-band count update to a rows response.
 	OOB bool
 }
 
-func (s *Server) machinesView(snap live.Snapshot, f filter) machinesView {
+func (s *Server) machinesView(snap live.Snapshot, f filter, l i18n.Lang) machinesView {
 	now := s.now()
 	v := machinesView{Filter: f, Configured: snap.Configured, Total: len(snap.Nodes)}
 	for _, n := range snap.Nodes {
 		if n.Online {
 			v.Online++
 		}
-		if !f.match(n) {
+		if expiringSoon(n, now) {
+			v.Expiring++
+		}
+		if !f.match(n, now) {
 			continue
 		}
 		row := machineRow{
@@ -137,7 +154,7 @@ func (s *Server) machinesView(snap live.Snapshot, f filter) machinesView {
 			User:     ownerName(n),
 			Tags:     n.Tags,
 			Online:   n.Online,
-			Routes:   routes(n),
+			Routes:   routes(n, l),
 		}
 		for _, ip := range n.IPAddresses {
 			if strings.Contains(ip, ":") {
@@ -148,20 +165,21 @@ func (s *Server) machinesView(snap live.Snapshot, f filter) machinesView {
 		}
 		switch {
 		case n.Online:
-			row.Status = "Online"
+			row.Status = l.T("Online")
 		case n.LastSeen == nil || n.LastSeen.IsZero():
-			row.Status = "Never seen"
+			row.Status = l.T("Never seen")
 		default:
-			row.Status = "Last seen " + agoDuration(now.Sub(*n.LastSeen))
+			row.Status = l.T("Last seen %s", agoDuration(l, now.Sub(*n.LastSeen)))
 		}
 		if exp := n.ExpiresAt(); exp == nil {
-			row.Expiry = "never"
+			row.Expiry = l.T("never")
 			row.ExpiryClass = "text-body-secondary"
 		} else if left := exp.Sub(now); left <= 0 {
-			row.Expiry = "expired"
+			row.Expiry = l.T("expired")
+			row.Expired = true
 			row.ExpiryClass = "text-danger"
 		} else {
-			row.Expiry = inDuration(left)
+			row.Expiry = inDuration(l, left)
 			if left < warnBefore {
 				row.ExpiryClass = "text-warning-emphasis"
 			}
@@ -185,7 +203,7 @@ func ownerName(n headscale.Node) string {
 
 // routes lists the routes a node announces, marking which are approved. The
 // two default routes together are shown as one "exit node" entry.
-func routes(n headscale.Node) []routeView {
+func routes(n headscale.Node, l i18n.Lang) []routeView {
 	var out []routeView
 	exit := false
 	for _, r := range n.AvailableRoutes {
@@ -193,7 +211,7 @@ func routes(n headscale.Node) []routeView {
 		if r == "0.0.0.0/0" || r == "::/0" {
 			if !exit {
 				exit = true
-				out = append(out, routeView{Label: "exit node", Approved: ok})
+				out = append(out, routeView{Label: l.T("exit node"), Approved: ok})
 			}
 			continue
 		}
@@ -202,34 +220,30 @@ func routes(n headscale.Node) []routeView {
 	return out
 }
 
-func agoDuration(d time.Duration) string {
-	if d < time.Minute {
-		return "just now"
-	}
-	return humanDuration(d) + " ago"
-}
-
-func inDuration(d time.Duration) string {
-	if d < time.Minute {
-		return "in under a minute"
-	}
-	return "in " + humanDuration(d)
-}
-
-func humanDuration(d time.Duration) string {
+// agoDuration is a past time span, "5 min ago".
+func agoDuration(l i18n.Lang, d time.Duration) string {
 	switch {
+	case d < time.Minute:
+		return l.T("just now")
 	case d < time.Hour:
-		return plural(int(d/time.Minute), "min", "min")
+		return l.N(int(d/time.Minute), "%d min ago", "%d min ago")
 	case d < 48*time.Hour:
-		return plural(int(d/time.Hour), "hour", "hours")
+		return l.N(int(d/time.Hour), "%d hour ago", "%d hours ago")
 	default:
-		return plural(int(d/(24*time.Hour)), "day", "days")
+		return l.N(int(d/(24*time.Hour)), "%d day ago", "%d days ago")
 	}
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
+// inDuration is a future time span, "in 5 days".
+func inDuration(l i18n.Lang, d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return l.T("in under a minute")
+	case d < time.Hour:
+		return l.N(int(d/time.Minute), "in %d min", "in %d min")
+	case d < 48*time.Hour:
+		return l.N(int(d/time.Hour), "in %d hour", "in %d hours")
+	default:
+		return l.N(int(d/(24*time.Hour)), "in %d day", "in %d days")
 	}
-	return fmt.Sprintf("%d %s", n, many)
 }

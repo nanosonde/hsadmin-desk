@@ -2,42 +2,42 @@
 {{template "alerts" .}}
 <div class="page-head">
   <div>
-    <h1>Users</h1>
-    <p class="page-sub">{{len .Users.Rows}} {{if eq (len .Users.Rows) 1}}user{{else}}users{{end}}. Machines belong to a user unless they are tagged.</p>
+    <h1>{{t "Users"}}</h1>
+    <p class="page-sub">{{n (len .Users.Rows) "%d user." "%d users."}} {{t "Machines belong to a user unless they are tagged."}}</p>
   </div>
 </div>
 
 <form method="post" action="/users" class="panel create-user" hx-disabled-elt="find button">
   <input type="hidden" name="op" value="create">
   <div>
-    <label class="form-label" for="new-name">Name</label>
+    <label class="form-label" for="new-name">{{t "Name"}}</label>
     <input class="form-control" id="new-name" name="name" value="{{.Users.Name}}" required maxlength="100" autocomplete="off" spellcheck="false" placeholder="anna">
   </div>
   <div>
-    <label class="form-label" for="new-display">Display name <span class="optional">optional</span></label>
+    <label class="form-label" for="new-display">{{t "Display name"}} <span class="optional">{{t "optional"}}</span></label>
     <input class="form-control" id="new-display" name="display_name" value="{{.Users.DisplayName}}" autocomplete="off" placeholder="Anna Example">
   </div>
   <div>
-    <label class="form-label" for="new-email">E-mail <span class="optional">optional</span></label>
+    <label class="form-label" for="new-email">{{t "E-mail"}} <span class="optional">{{t "optional"}}</span></label>
     <input class="form-control" id="new-email" name="email" type="email" value="{{.Users.Email}}" autocomplete="off" placeholder="anna@example.net">
   </div>
-  <div class="create-user-submit"><button class="btn btn-primary" type="submit">Create user</button></div>
+  <div class="create-user-submit"><button class="btn btn-primary" type="submit">{{t "Create user"}}</button></div>
 </form>
 
 <div class="table-card">
   <table class="table list mb-0">
-    <thead><tr><th scope="col">Name</th><th scope="col">Display name</th><th scope="col">E-mail</th><th scope="col">Machines</th><th scope="col">Created</th></tr></thead>
+    <thead><tr><th scope="col">{{t "Name"}}</th><th scope="col">{{t "Display name"}}</th><th scope="col">{{t "E-mail"}}</th><th scope="col">{{t "Machines"}}</th><th scope="col">{{t "Created"}}</th></tr></thead>
     <tbody>
     {{- range .Users.Rows}}
     <tr id="user-{{.ID}}">
       <td><a class="row-link" href="/users/{{.ID}}">{{.Name}}</a></td>
       <td>{{.DisplayName}}</td>
       <td>{{.Email}}</td>
-      <td>{{.Machines}}{{if .Machines}} <span class="sub-inline">· {{.Online}} online</span>{{end}}</td>
+      <td>{{.Machines}}{{if .Machines}} <span class="sub-inline">· {{t "%d online" .Online}}</span>{{end}}</td>
       <td class="nowrap">{{.Created}}</td>
     </tr>
     {{- else}}
-    <tr><td colspan="5" class="empty">No users yet.</td></tr>
+    <tr><td colspan="5" class="empty">{{t "No users yet."}}</td></tr>
     {{- end}}
     </tbody>
   </table>

@@ -76,7 +76,7 @@ func TestModelOddAndOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := d.Policy()
-	if len(p.Odd) != 3 || !strings.Contains(p.Odd[0], "group:a") || !strings.Contains(p.Odd[1], "entry 1") || !strings.Contains(p.Odd[2], "services") {
+	if len(p.Odd) != 3 || !strings.Contains(p.Odd[0].Error(), "group:a") || !strings.Contains(p.Odd[1].Error(), "entry 1") || !strings.Contains(p.Odd[2].Error(), "services") {
 		t.Errorf("odd: %q", p.Odd)
 	}
 	if len(p.ACLs) != 1 || !reflect.DeepEqual(p.ACLs[0].Other, []string{"srcPosture"}) {

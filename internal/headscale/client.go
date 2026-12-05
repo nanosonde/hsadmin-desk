@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,10 +15,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nanosonde/hsadmin-desk/internal/i18n"
 )
 
 // ErrUnauthorized means headscale rejected the API key.
-var ErrUnauthorized = errors.New("headscale rejected the API key (wrong, expired or deleted)")
+var ErrUnauthorized = i18n.Errorf("headscale rejected the API key (wrong, expired or deleted)")
 
 // StatusError is a non-2xx answer from headscale.
 type StatusError struct {
@@ -27,11 +28,14 @@ type StatusError struct {
 	Message string
 }
 
-func (e *StatusError) Error() string {
+func (e *StatusError) Error() string { return e.In(i18n.EN) }
+
+// In gives the error in l; headscale's own message stays as it is.
+func (e *StatusError) In(l i18n.Lang) string {
 	if e.Message != "" {
-		return fmt.Sprintf("headscale answered %d: %s", e.Code, e.Message)
+		return l.T("headscale answered %d: %s", e.Code, e.Message)
 	}
-	return fmt.Sprintf("headscale answered %d %s", e.Code, http.StatusText(e.Code))
+	return l.T("headscale answered %d %s", e.Code, http.StatusText(e.Code))
 }
 
 // Client talks to one headscale server.
@@ -72,7 +76,7 @@ func (c *Client) Health(ctx context.Context) error {
 		return err
 	}
 	if out.Status != "pass" {
-		return fmt.Errorf("headscale health status is %q", out.Status)
+		return i18n.Errorf("headscale health status is %q", out.Status)
 	}
 	return nil
 }
@@ -147,7 +151,7 @@ func (c *Client) do(ctx context.Context, method string, u *url.URL, auth bool, i
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("cannot reach headscale at %s: %w", c.base.Host, err)
+		return &i18n.Error{Msg: "cannot reach headscale at %s: %v", Args: []any{c.base.Host, err}, Wrap: err}
 	}
 	defer resp.Body.Close()
 	rb := io.LimitReader(resp.Body, 32<<20)
@@ -164,7 +168,7 @@ func (c *Client) do(ctx context.Context, method string, u *url.URL, auth bool, i
 		return nil
 	}
 	if err := json.NewDecoder(rb).Decode(out); err != nil {
-		return fmt.Errorf("unexpected answer from headscale %s %s: %w", method, u.Path, err)
+		return &i18n.Error{Msg: "unexpected answer from headscale %s %s: %v", Args: []any{method, u.Path, err}, Wrap: err}
 	}
 	return nil
 }
@@ -188,32 +192,32 @@ func errorMessage(r io.Reader) string {
 func NormalizeServerURL(raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return nil, errors.New("enter the address of your headscale server")
+		return nil, i18n.Errorf("enter the address of your headscale server")
 	}
 	if !strings.Contains(raw, "://") {
 		raw = "https://" + raw
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("not a valid address: %w", err)
+		return nil, &i18n.Error{Msg: "not a valid address: %v", Args: []any{err}, Wrap: err}
 	}
 	if u.Host == "" || u.Hostname() == "" {
-		return nil, errors.New("the address has no host name")
+		return nil, i18n.Errorf("the address has no host name")
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("the address must not contain a user name, query or fragment")
+		return nil, i18n.Errorf("the address must not contain a user name, query or fragment")
 	}
 	if u.Path != "" && u.Path != "/" {
-		return nil, errors.New("enter the server's base address only, without a path such as /api/v1")
+		return nil, i18n.Errorf("enter the server's base address only, without a path such as /api/v1")
 	}
 	switch u.Scheme {
 	case "https":
 	case "http":
 		if !IsLoopbackHost(u.Hostname()) {
-			return nil, errors.New("headscale must be reached over https:// (plain http:// is only allowed for localhost)")
+			return nil, i18n.Errorf("headscale must be reached over https:// (plain http:// is only allowed for localhost)")
 		}
 	default:
-		return nil, fmt.Errorf("unsupported scheme %q: use https://", u.Scheme)
+		return nil, i18n.Errorf("unsupported scheme %q: use https://", u.Scheme)
 	}
 	u.Path = ""
 	u.RawPath = ""
@@ -240,15 +244,15 @@ func CheckSupported(v Version) error {
 	wantMajor, wantMinor, _ := majorMinor(SupportedSeries)
 	major, minor, ok := majorMinor(v.Version)
 	if !ok {
-		return fmt.Errorf("headscale reports version %q, which hsadmin-desk cannot interpret; supported is %s.x", v.Version, SupportedSeries)
+		return i18n.Errorf("headscale reports version %q, which hsadmin-desk cannot interpret; supported is %s.x", v.Version, SupportedSeries)
 	}
 	if major == wantMajor && minor == wantMinor {
 		return nil
 	}
 	if major < wantMajor || (major == wantMajor && minor < wantMinor) {
-		return fmt.Errorf("headscale %s is too old: hsadmin-desk needs %s.x", v.Version, SupportedSeries)
+		return i18n.Errorf("headscale %s is too old: hsadmin-desk needs %s.x", v.Version, SupportedSeries)
 	}
-	return fmt.Errorf("headscale %s is not supported yet: this hsadmin-desk supports %s.x (0.30 replaced the API)", v.Version, SupportedSeries)
+	return i18n.Errorf("headscale %s is not supported yet: this hsadmin-desk supports %s.x (0.30 replaced the API)", v.Version, SupportedSeries)
 }
 
 func majorMinor(s string) (int, int, bool) {

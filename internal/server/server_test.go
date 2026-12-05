@@ -360,7 +360,7 @@ func TestMachinesAndFilter(t *testing.T) {
 	if !strings.Contains(b, "anna-laptop") || strings.Contains(b, "office-pc") {
 		t.Errorf("state=online:\n%s", b)
 	}
-	if !strings.Contains(b, `<template><span id="counts" hx-swap-oob="true">3 machines · 2 online · 2 shown</span></template>`) {
+	if !strings.Contains(b, `<template><span id="counts" hx-swap-oob="true">3 machines · 2 online · <a class="expiring-link" href="/machines?state=expiring">1 key expiring</a> · 2 shown</span></template>`) {
 		t.Errorf("rows lack the out-of-band counts:\n%s", b)
 	}
 	b = rows("state=offline&q=")

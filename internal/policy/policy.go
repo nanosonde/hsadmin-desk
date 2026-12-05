@@ -9,11 +9,11 @@ package policy
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/tailscale/hujson"
+
+	"github.com/nanosonde/hsadmin-desk/internal/i18n"
 )
 
 // Group is one entry of "groups".
@@ -83,7 +83,7 @@ type Policy struct {
 	// Other lists sections such as grants or tests, edited only as text.
 	Other []Section
 	// Odd describes entries this view cannot show (an unexpected shape).
-	Odd []string
+	Odd []*i18n.Error
 }
 
 // Doc is a parsed policy that can be changed.
@@ -107,7 +107,7 @@ func Parse(text string) (*Doc, error) {
 	}
 	o, ok := v.Value.(*hujson.Object)
 	if !ok {
-		return nil, errors.New("the policy is not a JSON object")
+		return nil, i18n.Errorf("the policy is not a JSON object")
 	}
 	d := &Doc{root: v, unit: "  ", multiline: true}
 	if len(o.Members) > 0 {
@@ -234,7 +234,7 @@ const (
 // Policy returns the model of the document.
 func (d *Doc) Policy() Policy {
 	var p Policy
-	odd := func(format string, a ...any) { p.Odd = append(p.Odd, fmt.Sprintf(format, a...)) }
+	odd := func(format string, a ...any) { p.Odd = append(p.Odd, i18n.Msg(format, a...)) }
 	for _, m := range d.top().Members {
 		key, _ := str(m.Name)
 		switch key {
@@ -388,7 +388,7 @@ func (d *Doc) sectionObject(key string) (*hujson.Object, error) {
 	if v := member(d.top(), key); v != nil {
 		o, ok := v.Value.(*hujson.Object)
 		if !ok {
-			return nil, fmt.Errorf("%q in the policy is not an object: change it in the text editor", key)
+			return nil, i18n.Errorf("%q in the policy is not an object: change it in the text editor", key)
 		}
 		return o, nil
 	}
@@ -402,7 +402,7 @@ func (d *Doc) sectionArray(key string) (*hujson.Array, error) {
 	if v := member(d.top(), key); v != nil {
 		a, ok := v.Value.(*hujson.Array)
 		if !ok {
-			return nil, fmt.Errorf("%q in the policy is not a list: change it in the text editor", key)
+			return nil, i18n.Errorf("%q in the policy is not a list: change it in the text editor", key)
 		}
 		return a, nil
 	}
@@ -503,12 +503,12 @@ func (d *Doc) setNamed(section, kind, old, name string, refs bool, fill func(o *
 	}
 	if old == "" || old != name {
 		if member(o, name) != nil {
-			return fmt.Errorf("%s %s already exists", kind, name)
+			return i18n.Errorf("%v %s already exists", i18n.Errorf(kind), name)
 		}
 	}
 	if old != "" {
 		if member(o, old) == nil {
-			return fmt.Errorf("%s %s no longer exists", kind, old)
+			return i18n.Errorf("%v %s no longer exists", i18n.Errorf(kind), old)
 		}
 		if old != name {
 			renameKey(o, old, name)
@@ -526,11 +526,11 @@ func (d *Doc) setNamed(section, kind, old, name string, refs bool, fill func(o *
 func (d *Doc) deleteNamed(section, kind, name string) error {
 	v := member(d.top(), section)
 	if v == nil {
-		return fmt.Errorf("%s %s no longer exists", kind, name)
+		return i18n.Errorf("%v %s no longer exists", i18n.Errorf(kind), name)
 	}
 	o, ok := v.Value.(*hujson.Object)
 	if !ok || !removeKey(o, name) {
-		return fmt.Errorf("%s %s no longer exists", kind, name)
+		return i18n.Errorf("%v %s no longer exists", i18n.Errorf(kind), name)
 	}
 	dropEmpty(d.top(), section)
 	return nil
@@ -547,33 +547,35 @@ func dropEmpty(o *hujson.Object, key string) {
 
 // SetGroup adds a group (old empty) or changes one, renaming references.
 func (d *Doc) SetGroup(old, name string, members []string) error {
-	return d.setNamed(keyGroups, "group", old, name, true, func(o *hujson.Object, key string) {
+	return d.setNamed(keyGroups, i18n.M("group"), old, name, true, func(o *hujson.Object, key string) {
 		d.setList(o, 1, key, members)
 	})
 }
 
 // DeleteGroup removes a group. References to it stay.
-func (d *Doc) DeleteGroup(name string) error { return d.deleteNamed(keyGroups, "group", name) }
+func (d *Doc) DeleteGroup(name string) error { return d.deleteNamed(keyGroups, i18n.M("group"), name) }
 
 // SetTagOwner adds a tag (old empty) or changes one, renaming references.
 func (d *Doc) SetTagOwner(old, tag string, owners []string) error {
-	return d.setNamed(keyTagOwners, "tag", old, tag, true, func(o *hujson.Object, key string) {
+	return d.setNamed(keyTagOwners, i18n.M("tag"), old, tag, true, func(o *hujson.Object, key string) {
 		d.setList(o, 1, key, owners)
 	})
 }
 
 // DeleteTagOwner removes a tag. References to it stay.
-func (d *Doc) DeleteTagOwner(tag string) error { return d.deleteNamed(keyTagOwners, "tag", tag) }
+func (d *Doc) DeleteTagOwner(tag string) error {
+	return d.deleteNamed(keyTagOwners, i18n.M("tag"), tag)
+}
 
 // SetHost adds a host (old empty) or changes one, renaming references.
 func (d *Doc) SetHost(old, name, addr string) error {
-	return d.setNamed(keyHosts, "host", old, name, true, func(o *hujson.Object, key string) {
+	return d.setNamed(keyHosts, i18n.M("host"), old, name, true, func(o *hujson.Object, key string) {
 		d.setString(o, 1, key, addr)
 	})
 }
 
 // DeleteHost removes a host. References to it stay.
-func (d *Doc) DeleteHost(name string) error { return d.deleteNamed(keyHosts, "host", name) }
+func (d *Doc) DeleteHost(name string) error { return d.deleteNamed(keyHosts, i18n.M("host"), name) }
 
 // SetRoute adds or changes an auto-approved route.
 func (d *Doc) SetRoute(old, prefix string, approvers []string) error {
@@ -583,7 +585,7 @@ func (d *Doc) SetRoute(old, prefix string, approvers []string) error {
 	}
 	if v := member(aa, keyRoutes); v != nil {
 		if _, ok := v.Value.(*hujson.Object); !ok {
-			return errors.New("autoApprovers.routes in the policy is not an object: change it in the text editor")
+			return i18n.Errorf("autoApprovers.routes in the policy is not an object: change it in the text editor")
 		}
 	} else {
 		d.appendMember(aa, 1, keyRoutes, hujson.Value{Value: &hujson.Object{}}, true)
@@ -591,12 +593,12 @@ func (d *Doc) SetRoute(old, prefix string, approvers []string) error {
 	ro := member(aa, keyRoutes).Value.(*hujson.Object)
 	if old == "" || old != prefix {
 		if member(ro, prefix) != nil {
-			return fmt.Errorf("route %s already has approvers", prefix)
+			return i18n.Errorf("route %s already has approvers", prefix)
 		}
 	}
 	if old != "" {
 		if member(ro, old) == nil {
-			return fmt.Errorf("route %s no longer exists", old)
+			return i18n.Errorf("route %s no longer exists", old)
 		}
 		renameKey(ro, old, prefix)
 	}
@@ -606,7 +608,7 @@ func (d *Doc) SetRoute(old, prefix string, approvers []string) error {
 
 // DeleteRoute removes an auto-approved route.
 func (d *Doc) DeleteRoute(prefix string) error {
-	missing := fmt.Errorf("route %s no longer exists", prefix)
+	missing := i18n.Errorf("route %s no longer exists", prefix)
 	aa := member(d.top(), keyApprovers)
 	if aa == nil {
 		return missing
@@ -650,7 +652,7 @@ func (d *Doc) SetExitNode(approvers []string) error {
 
 // rule returns entry i of a list section.
 func (d *Doc) rule(key string, i int) (*hujson.Array, *hujson.Object, error) {
-	missing := fmt.Errorf("rule %d no longer exists", i+1)
+	missing := i18n.Errorf("rule %d no longer exists", i+1)
 	v := member(d.top(), key)
 	if v == nil {
 		return nil, nil, missing
@@ -661,7 +663,7 @@ func (d *Doc) rule(key string, i int) (*hujson.Array, *hujson.Object, error) {
 	}
 	o, ok := a.Elements[i].Value.(*hujson.Object)
 	if !ok {
-		return nil, nil, fmt.Errorf("rule %d is not an object: change it in the text editor", i+1)
+		return nil, nil, i18n.Errorf("rule %d is not an object: change it in the text editor", i+1)
 	}
 	return a, o, nil
 }

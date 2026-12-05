@@ -1,6 +1,7 @@
 package server
 
 import (
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -141,7 +142,8 @@ func checkPage(t *testing.T, what string, w *httptest.ResponseRecorder, code int
 		t.Errorf("%s: status %d, want %d\n%.600s", what, w.Code, code, body)
 	}
 	for _, want := range wants {
-		if !strings.Contains(body, want) {
+		// Translated text is escaped by html/template (' becomes &#39;).
+		if !strings.Contains(body, want) && !strings.Contains(html.UnescapeString(body), want) {
 			t.Errorf("%s lacks %q", what, want)
 		}
 	}

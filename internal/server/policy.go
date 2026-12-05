@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nanosonde/hsadmin-desk/internal/headscale"
+	"github.com/nanosonde/hsadmin-desk/internal/i18n"
 	"github.com/nanosonde/hsadmin-desk/internal/policyhistory"
 	"github.com/nanosonde/hsadmin-desk/internal/textdiff"
 )
@@ -185,12 +186,11 @@ func (v *policyView) describe(p headscale.Policy, exists bool) {
 	}
 }
 
-func (s *Server) renderPolicy(w http.ResponseWriter, v policyView, notice, errMsg string) {
-	s.renderPage(w, http.StatusOK, "policy", pageData{
-		Title:  "Policy",
+func (s *Server) renderPolicy(w http.ResponseWriter, r *http.Request, v policyView, notice, errMsg string) {
+	s.renderPage(w, r, http.StatusOK, "policy", pageData{
+		Title:  i18n.M("Policy"),
 		Nav:    "policy",
 		Live:   true,
-		Status: s.statusView(s.poller.Snapshot()),
 		Policy: v,
 		Notice: notice,
 		Error:  errMsg,
@@ -198,13 +198,14 @@ func (s *Server) renderPolicy(w http.ResponseWriter, v policyView, notice, errMs
 }
 
 func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
+	l := s.lang(r)
 	c := s.needClient(w, r)
 	if c == nil {
 		return
 	}
 	p, exists, err := s.serverPolicy(r, c)
 	if err != nil {
-		s.renderPolicy(w, policyView{}, "", explain(err))
+		s.renderPolicy(w, r, policyView{}, "", explain(l, err))
 		return
 	}
 	v := policyView{Text: p.Text, Base: lockToken(p, exists)}
@@ -213,28 +214,29 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	if id := r.URL.Query().Get("restore"); id != "" {
 		e, text, err := s.historyEntry(id)
 		if err != nil {
-			s.renderPolicy(w, v, "", err.Error())
+			s.renderPolicy(w, r, v, "", s.lang(r).Err(err))
 			return
 		}
 		v.Text, v.RestoredFrom, v.RestoredFromTime = text, e.ID, localTime(e.Time)
-		s.renderPolicy(w, v, "", "")
+		s.renderPolicy(w, r, v, "", "")
 		return
 	}
 	if d := s.currentDraft(); d != nil {
 		v.DraftStale = d.base != v.Base
-		v.Text, v.Base, v.Draft, v.DraftChanges = d.text, d.base, true, d.changes
+		v.Text, v.Base, v.Draft, v.DraftChanges = d.text, d.base, true, changeTexts(s.lang(r), d.changes)
 		if r.URL.Query().Get("review") == "1" {
 			notice, errMsg := s.reviewPolicy(r, c, &v, p, exists)
-			s.renderPolicy(w, v, notice, errMsg)
+			s.renderPolicy(w, r, v, notice, errMsg)
 			return
 		}
 	}
-	s.renderPolicy(w, v, notice, "")
+	s.renderPolicy(w, r, v, notice, "")
 }
 
 // reviewPolicy checks v.Text and shows its changes against the server's
 // version cur. It returns a notice or an error for the page.
 func (s *Server) reviewPolicy(r *http.Request, c *headscale.Client, v *policyView, cur headscale.Policy, exists bool) (notice, errMsg string) {
+	l := s.lang(r)
 	v.Reviewed = ""
 	current := lockToken(cur, exists)
 	fail := func(msg string) (string, string) {
@@ -242,19 +244,19 @@ func (s *Server) reviewPolicy(r *http.Request, c *headscale.Client, v *policyVie
 		return "", msg
 	}
 	if strings.TrimSpace(v.Text) == "" {
-		return fail("The policy is empty. To allow all traffic, save an explicit rule instead, for example {\"acls\":[{\"action\":\"accept\",\"src\":[\"*\"],\"dst\":[\"*:*\"]}]}.")
+		return fail(i18n.M("The policy is empty. To allow all traffic, save an explicit rule instead, for example {\"acls\":[{\"action\":\"accept\",\"src\":[\"*\"],\"dst\":[\"*:*\"]}]}."))
 	}
 	if len(v.Text) > headscale.MaxPolicySize {
-		return fail("The policy is too large: hsadmin-desk sends at most 1 MiB.")
+		return fail(i18n.M("The policy is too large: hsadmin-desk sends at most 1 MiB."))
 	}
 	if exists && v.Text == cur.Text {
 		v.Base = current
-		return "The text is the same as the server's policy: there is nothing to save.", ""
+		return i18n.M("The text is the same as the server's policy: there is nothing to save."), ""
 	}
 	ctx, cancel := actionCtx(r)
 	defer cancel()
 	if err := c.CheckPolicy(ctx, v.Text); err != nil {
-		return fail(explainPolicy(err))
+		return fail(explainPolicy(l, err))
 	}
 	if v.Base != current {
 		// Changed elsewhere since the editor was opened: the diff is against
@@ -275,7 +277,7 @@ func (s *Server) historyEntry(id string) (policyhistory.Entry, string, error) {
 		err = policyhistory.ErrNotFound
 	}
 	if errors.Is(err, policyhistory.ErrNotFound) {
-		return e, "", errors.New("This version is not in the history (any more).")
+		return e, "", i18n.Errorf("This version is not in the history (any more).")
 	}
 	return e, text, err
 }
@@ -288,12 +290,13 @@ func readPolicyForm(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) handlePolicyAction(w http.ResponseWriter, r *http.Request) {
+	l := s.lang(r)
 	c := s.needClient(w, r)
 	if c == nil {
 		return
 	}
 	if err := readPolicyForm(w, r); err != nil {
-		s.renderPolicy(w, policyView{}, "", "The policy is too large: hsadmin-desk sends at most 1 MiB.")
+		s.renderPolicy(w, r, policyView{}, "", i18n.M("The policy is too large: hsadmin-desk sends at most 1 MiB."))
 		return
 	}
 	// Browsers send a textarea's line breaks as CRLF.
@@ -310,7 +313,7 @@ func (s *Server) handlePolicyAction(w http.ResponseWriter, r *http.Request) {
 	}
 	draft := s.currentDraft()
 	if draft != nil && r.PostFormValue("draft") == "1" {
-		v.Draft, v.DraftChanges = true, draft.changes
+		v.Draft, v.DraftChanges = true, changeTexts(s.lang(r), draft.changes)
 	}
 	op := r.PostFormValue("op")
 	if op == "save" {
@@ -322,7 +325,7 @@ func (s *Server) handlePolicyAction(w http.ResponseWriter, r *http.Request) {
 	cur, exists, err := s.serverPolicy(r, c)
 	if err != nil {
 		v.Reviewed = ""
-		s.renderPolicy(w, v, "", explain(err))
+		s.renderPolicy(w, r, v, "", explain(l, err))
 		return
 	}
 	v.describe(cur, exists)
@@ -331,7 +334,7 @@ func (s *Server) handlePolicyAction(w http.ResponseWriter, r *http.Request) {
 
 	fail := func(msg string) {
 		v.ErrorLine = errorLine(msg)
-		s.renderPolicy(w, v, "", msg)
+		s.renderPolicy(w, r, v, "", msg)
 	}
 	// review checks text and shows its changes against the server's
 	// version; msg, if set, says why the save became a review.
@@ -340,42 +343,42 @@ func (s *Server) handlePolicyAction(w http.ResponseWriter, r *http.Request) {
 		if errMsg == "" && notice == "" {
 			errMsg = msg
 		}
-		s.renderPolicy(w, v, notice, errMsg)
+		s.renderPolicy(w, r, v, notice, errMsg)
 	}
 
 	switch op {
 	case "check":
 		v.Reviewed = ""
 		if strings.TrimSpace(text) == "" {
-			fail("The policy is empty.")
+			fail(i18n.M("The policy is empty."))
 			return
 		}
 		ctx, cancel := actionCtx(r)
 		defer cancel()
 		if err := c.CheckPolicy(ctx, text); err != nil {
-			fail(explainPolicy(err))
+			fail(explainPolicy(l, err))
 			return
 		}
 		v.CheckOK = true
-		s.renderPolicy(w, v, "", "")
+		s.renderPolicy(w, r, v, "", "")
 	case "review":
 		review("")
 	case "save":
 		switch {
 		case v.FileMode:
 			v.Reviewed = ""
-			fail(explainPolicy(errFileMode))
+			fail(explainPolicy(l, errFileMode))
 		case v.Base != current:
-			review("The policy was changed on the server after you opened it. The changes below are against the server's current version: check them, then save again.")
+			review(i18n.M("The policy was changed on the server after you opened it. The changes below are against the server's current version: check them, then save again."))
 		case v.Reviewed == "" || v.Reviewed != policyhistory.Hash(text):
-			review("The text changed after the last review. Check the changes below, then save again.")
+			review(i18n.M("The text changed after the last review. Check the changes below, then save again."))
 		case exists && text == cur.Text:
 			redirectDone(w, r, "/policy", "nothing")
 		default:
 			s.savePolicy(w, r, c, v, cur, exists, fail)
 		}
 	default:
-		fail("Unknown action.")
+		fail(i18n.M("Unknown action."))
 	}
 }
 
@@ -384,6 +387,7 @@ var errFileMode = &headscale.StatusError{Code: 500, Message: "update is disabled
 // savePolicy records the server's version in the history if it is new
 // there, saves text and records it too.
 func (s *Server) savePolicy(w http.ResponseWriter, r *http.Request, c *headscale.Client, v policyView, cur headscale.Policy, exists bool, fail func(string)) {
+	l := s.lang(r)
 	server := s.configuredServer().String()
 	if exists {
 		latest, ok, err := s.history.Latest(server)
@@ -392,7 +396,7 @@ func (s *Server) savePolicy(w http.ResponseWriter, r *http.Request, c *headscale
 		}
 		if err != nil {
 			s.log.Error("policy history", "err", err)
-			fail("The current policy could not be added to the history, so nothing was saved: " + err.Error())
+			fail(l.T("The current policy could not be added to the history, so nothing was saved: %s", err.Error()))
 			return
 		}
 	}
@@ -400,7 +404,7 @@ func (s *Server) savePolicy(w http.ResponseWriter, r *http.Request, c *headscale
 	defer cancel()
 	saved, err := c.SetPolicy(ctx, v.Text)
 	if err != nil {
-		fail(explainPolicy(err))
+		fail(explainPolicy(l, err))
 		return
 	}
 	done := "policy-saved"
@@ -418,24 +422,24 @@ func (s *Server) savePolicy(w http.ResponseWriter, r *http.Request, c *headscale
 }
 
 // explainPolicy turns a policy check or save error into a sentence.
-func explainPolicy(err error) string {
+func explainPolicy(l i18n.Lang, err error) string {
 	var se *headscale.StatusError
 	if !errors.As(err, &se) {
-		return explain(err)
+		return explain(l, err)
 	}
 	switch {
 	case strings.Contains(se.Message, "update is disabled for modes other than 'database'"):
-		return "headscale reads the policy from a file (policy.mode: file), so it cannot be changed here. Set policy.mode: database in headscale's configuration and import the file once with: headscale policy set -f <file>."
+		return l.T("headscale reads the policy from a file (policy.mode: file), so it cannot be changed here. Set policy.mode: database in headscale's configuration and import the file once with: headscale policy set -f <file>.")
 	case strings.Contains(se.Message, "larger than max"):
-		return "The policy is too large for headscale."
+		return l.T("The policy is too large for headscale.")
 	case strings.Contains(se.Message, "parsing policy"):
 		msg := se.Message
 		for _, p := range []string{"setting policy: ", "parsing policy: ", "parsing policy from bytes: ", "parsing HuJSON: "} {
 			msg = strings.TrimPrefix(msg, p)
 		}
-		return "headscale does not accept this policy: " + msg
+		return l.T("headscale does not accept this policy: %s", msg)
 	}
-	return explain(err)
+	return explain(l, err)
 }
 
 var hujsonLine = regexp.MustCompile(`line (\d+), column \d+`)
@@ -453,8 +457,8 @@ func errorLine(msg string) int {
 // --- history ---
 
 var kindLabels = map[policyhistory.Kind]string{
-	policyhistory.Saved: "Saved here",
-	policyhistory.Found: "Found on the server",
+	policyhistory.Saved: i18n.M("Saved here"),
+	policyhistory.Found: i18n.M("Found on the server"),
 }
 
 func historyRowFor(e policyhistory.Entry, currentHash string) historyRow {
@@ -469,22 +473,22 @@ func historyRowFor(e policyhistory.Entry, currentHash string) historyRow {
 	}
 }
 
-func (s *Server) renderHistory(w http.ResponseWriter, page string, code int, v historyView, errMsg string) {
-	title := "Policy history"
+func (s *Server) renderHistory(w http.ResponseWriter, r *http.Request, page string, code int, v historyView, errMsg string) {
+	title := i18n.M("Policy history")
 	if page == "policy-version" && v.Found {
-		title = "Policy of " + v.Entry.Time
+		title = s.lang(r).T("Policy of %s", v.Entry.Time)
 	}
-	s.renderPage(w, code, page, pageData{
+	s.renderPage(w, r, code, page, pageData{
 		Title:   title,
 		Nav:     "policy",
 		Live:    true,
-		Status:  s.statusView(s.poller.Snapshot()),
 		History: v,
 		Error:   errMsg,
 	})
 }
 
 func (s *Server) handlePolicyHistory(w http.ResponseWriter, r *http.Request) {
+	l := s.lang(r)
 	c := s.needClient(w, r)
 	if c == nil {
 		return
@@ -493,7 +497,7 @@ func (s *Server) handlePolicyHistory(w http.ResponseWriter, r *http.Request) {
 	var errs []string
 	cur, exists, err := s.serverPolicy(r, c)
 	if err != nil {
-		errs = append(errs, explain(err))
+		errs = append(errs, explain(l, err))
 	}
 	currentHash := ""
 	if exists {
@@ -506,24 +510,25 @@ func (s *Server) handlePolicyHistory(w http.ResponseWriter, r *http.Request) {
 	for _, e := range list {
 		v.Rows = append(v.Rows, historyRowFor(e, currentHash))
 	}
-	s.renderHistory(w, "policy-history", http.StatusOK, v, strings.Join(errs, " "))
+	s.renderHistory(w, r, "policy-history", http.StatusOK, v, strings.Join(errs, " "))
 }
 
 func (s *Server) handlePolicyVersion(w http.ResponseWriter, r *http.Request) {
+	l := s.lang(r)
 	c := s.needClient(w, r)
 	if c == nil {
 		return
 	}
 	e, text, err := s.historyEntry(r.PathValue("id"))
 	if err != nil {
-		s.renderHistory(w, "policy-version", http.StatusNotFound, historyView{}, err.Error())
+		s.renderHistory(w, r, "policy-version", http.StatusNotFound, historyView{}, l.Err(err))
 		return
 	}
 	v := historyView{Found: true, Text: text}
 	cur, exists, err := s.serverPolicy(r, c)
 	errMsg := ""
 	if err != nil {
-		errMsg = explain(err)
+		errMsg = explain(l, err)
 	} else {
 		v.Loaded = true
 		v.Current = exists && cur.Text == text
@@ -534,5 +539,5 @@ func (s *Server) handlePolicyVersion(w http.ResponseWriter, r *http.Request) {
 		currentHash = e.SHA256
 	}
 	v.Entry = historyRowFor(e, currentHash)
-	s.renderHistory(w, "policy-version", http.StatusOK, v, errMsg)
+	s.renderHistory(w, r, "policy-version", http.StatusOK, v, errMsg)
 }

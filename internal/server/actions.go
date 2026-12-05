@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nanosonde/hsadmin-desk/internal/headscale"
+	"github.com/nanosonde/hsadmin-desk/internal/i18n"
 )
 
 // Actions change state on headscale. Every page posts to its own URL with an
@@ -20,27 +21,28 @@ import (
 // notices are the texts for "done" codes. Only fixed texts are shown, never
 // anything taken from the URL.
 var notices = map[string]string{
-	"renamed":                "Machine renamed.",
-	"tags":                   "Tags saved.",
-	"routes":                 "Routes saved.",
-	"expired":                "The machine's key has expired: the device must log in again.",
-	"expiry":                 "Key expiry set.",
-	"never":                  "The machine's key no longer expires.",
-	"deleted":                "Machine deleted.",
-	"registered":             "Device registered.",
-	"user-created":           "User created.",
-	"user-renamed":           "User renamed.",
-	"user-deleted":           "User deleted.",
-	"key-expired":            "Pre-auth key expired.",
-	"key-deleted":            "Pre-auth key deleted.",
-	"policy-saved":           "Policy saved. headscale applies it to all machines at once.",
-	"policy-saved-nohistory": "Policy saved, but it could not be added to the local history (see the log).",
-	"nothing":                "Nothing changed.",
-	"draft":                  "Change added. It is not saved yet: review and save the policy when you are done.",
-	"draft-undone":           "Your changes now match the saved policy: there is nothing left to save.",
-	"draft-discarded":        "Your unsaved policy changes were discarded.",
-	"missing-node":           "This machine no longer exists.",
-	"missing-user":           "This user no longer exists.",
+	"renamed":                i18n.M("Machine renamed."),
+	"tags":                   i18n.M("Tags saved."),
+	"routes":                 i18n.M("Routes saved."),
+	"expired":                i18n.M("The machine's key has expired: the device must log in again."),
+	"expiry":                 i18n.M("Key expiry set."),
+	"never":                  i18n.M("The machine's key no longer expires."),
+	"deleted":                i18n.M("Machine deleted."),
+	"registered":             i18n.M("Device registered."),
+	"user-created":           i18n.M("User created."),
+	"user-renamed":           i18n.M("User renamed."),
+	"user-deleted":           i18n.M("User deleted."),
+	"key-expired":            i18n.M("Pre-auth key expired."),
+	"key-deleted":            i18n.M("Pre-auth key deleted."),
+	"policy-saved":           i18n.M("Policy saved. headscale applies it to all machines at once."),
+	"policy-saved-nohistory": i18n.M("Policy saved, but it could not be added to the local history (see the log)."),
+	"nothing":                i18n.M("Nothing changed."),
+	"draft":                  i18n.M("Change added. It is not saved yet: review and save the policy when you are done."),
+	"draft-undone":           i18n.M("Your changes now match the saved policy: there is nothing left to save."),
+	"draft-discarded":        i18n.M("Your unsaved policy changes were discarded."),
+	"missing-node":           i18n.M("This machine no longer exists."),
+	"settings":               i18n.M("Settings saved."),
+	"missing-user":           i18n.M("This user no longer exists."),
 }
 
 func noticeFrom(r *http.Request) string { return notices[r.URL.Query().Get("done")] }
@@ -83,32 +85,32 @@ func readForm(w http.ResponseWriter, r *http.Request) {
 
 // explanations turn headscale's messages (measured on 0.29.8) into advice.
 var explanations = []struct{ match, text string }{
-	{"user not empty", "This user still owns machines. Delete those machines first."},
-	{"node not found in registration cache", "headscale has no pending registration with this ID. An ID is valid for a few minutes only: run tailscale up on the device again and use the new link."},
-	{"invalid or not permitted", "headscale refused these tags. A tag must have an owner in the policy's tagOwners before machines can use it."},
-	{"cannot remove all tags", "A tagged machine must keep at least one tag: it no longer belongs to a user."},
-	{"UNIQUE constraint failed: users.name", "A user with this name already exists."},
-	{"not a valid DNS label", "headscale refused the name: use letters, digits and hyphens only (at most 63), starting and ending with a letter or digit."},
-	{"user not found", "This user does not exist (any more)."},
-	{"node not found", "This machine does not exist (any more)."},
-	{"no longer exists in NodeStore", "This machine does not exist (any more)."},
-	{"tag must start with", "Tags must start with tag:, for example tag:server."},
+	{"user not empty", i18n.M("This user still owns machines. Delete those machines first.")},
+	{"node not found in registration cache", i18n.M("headscale has no pending registration with this ID. An ID is valid for a few minutes only: run tailscale up on the device again and use the new link.")},
+	{"invalid or not permitted", i18n.M("headscale refused these tags. A tag must have an owner in the policy's tagOwners before machines can use it.")},
+	{"cannot remove all tags", i18n.M("A tagged machine must keep at least one tag: it no longer belongs to a user.")},
+	{"UNIQUE constraint failed: users.name", i18n.M("A user with this name already exists.")},
+	{"not a valid DNS label", i18n.M("headscale refused the name: use letters, digits and hyphens only (at most 63), starting and ending with a letter or digit.")},
+	{"user not found", i18n.M("This user does not exist (any more).")},
+	{"node not found", i18n.M("This machine does not exist (any more).")},
+	{"no longer exists in NodeStore", i18n.M("This machine does not exist (any more).")},
+	{"tag must start with", i18n.M("Tags must start with tag:, for example tag:server.")},
 }
 
-// explain turns an action's error into a sentence for the page.
-func explain(err error) string {
+// explain turns an action's error into a sentence for the page, in l.
+func explain(l i18n.Lang, err error) string {
 	var se *headscale.StatusError
 	if errors.As(err, &se) {
 		for _, e := range explanations {
 			if strings.Contains(se.Message, e.match) {
-				return e.text
+				return l.T(e.text)
 			}
 		}
 		if se.Message != "" {
-			return "headscale refused: " + se.Message
+			return l.T("headscale refused: %s", se.Message)
 		}
 	}
-	return err.Error()
+	return l.Err(err)
 }
 
 var dnsLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
@@ -117,15 +119,15 @@ var dnsLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$
 func checkUserName(name string) string {
 	switch {
 	case name == "":
-		return "Enter a name."
+		return i18n.M("Enter a name.")
 	case len(name) > 100:
-		return "The name is too long (at most 100 characters)."
+		return i18n.M("The name is too long (at most 100 characters).")
 	case strings.ContainsAny(name, "/?#%\\"):
-		return "The name must not contain / ? # % or \\."
+		return i18n.M("The name must not contain / ? # % or \\.")
 	}
 	for _, r := range name {
 		if r < ' ' || r == 0x7f {
-			return "The name must not contain control characters."
+			return i18n.M("The name must not contain control characters.")
 		}
 	}
 	return ""
@@ -133,7 +135,7 @@ func checkUserName(name string) string {
 
 // parseTags reads tags separated by spaces or commas and adds a missing
 // "tag:" prefix.
-func parseTags(in string) ([]string, string) {
+func parseTags(l i18n.Lang, in string) ([]string, string) {
 	var out []string
 	seen := map[string]bool{}
 	for _, f := range strings.FieldsFunc(in, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r' }) {
@@ -142,7 +144,7 @@ func parseTags(in string) ([]string, string) {
 		}
 		name := strings.TrimPrefix(f, "tag:")
 		if !dnsLabelLoose.MatchString(name) {
-			return nil, "\"" + f + "\" is not a valid tag: use letters, digits and hyphens after tag:."
+			return nil, l.T("\"%s\" is not a valid tag: use letters, digits and hyphens after tag:.", f)
 		}
 		if !seen[f] {
 			seen[f] = true

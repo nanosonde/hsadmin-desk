@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nanosonde/hsadmin-desk/internal/headscale"
+	"github.com/nanosonde/hsadmin-desk/internal/i18n"
 )
 
 // keyLifetimes are the expiry choices of the create form, shortest first.
@@ -15,11 +16,11 @@ var keyLifetimes = []struct {
 	Label string
 	D     time.Duration
 }{
-	{"1h", "1 hour", time.Hour},
-	{"1d", "1 day", 24 * time.Hour},
-	{"7d", "7 days", 7 * 24 * time.Hour},
-	{"30d", "30 days", 30 * 24 * time.Hour},
-	{"90d", "90 days", 90 * 24 * time.Hour},
+	{"1h", i18n.M("1 hour"), time.Hour},
+	{"1d", i18n.M("1 day"), 24 * time.Hour},
+	{"7d", i18n.M("7 days"), 7 * 24 * time.Hour},
+	{"30d", i18n.M("30 days"), 30 * 24 * time.Hour},
+	{"90d", i18n.M("90 days"), 90 * 24 * time.Hour},
 }
 
 type keyRow struct {
@@ -63,7 +64,7 @@ type keysView struct {
 	Lifetimes []lifetimeChoice
 }
 
-func (s *Server) keysView(keys []headscale.PreAuthKey, users []headscale.User, showAll bool) keysView {
+func (s *Server) keysView(keys []headscale.PreAuthKey, users []headscale.User, showAll bool, l i18n.Lang) keysView {
 	now := s.now()
 	v := keysView{Users: users, ShowAll: showAll}
 	sort.SliceStable(keys, func(i, j int) bool {
@@ -84,22 +85,22 @@ func (s *Server) keysView(keys []headscale.PreAuthKey, users []headscale.User, s
 		exp := k.ExpiresAt()
 		switch {
 		case exp != nil && !exp.After(now):
-			row.State, row.StateClass = "expired", "text-body-secondary"
+			row.State, row.StateClass = i18n.M("expired"), "text-body-secondary"
 			row.Expires = exp.Local().Format("2006-01-02 15:04")
 		case k.Used && !k.Reusable:
-			row.State, row.StateClass = "used", "text-body-secondary"
+			row.State, row.StateClass = i18n.M("used"), "text-body-secondary"
 		default:
 			row.Active = true
-			row.State, row.StateClass = "active", "text-success"
+			row.State, row.StateClass = i18n.M("active"), "text-success"
 			if k.Used {
-				row.State = "active, used"
+				row.State = i18n.M("active, used")
 			}
 		}
 		if row.Expires == "" {
 			if exp == nil {
-				row.Expires = "never"
+				row.Expires = l.T("never")
 			} else {
-				row.Expires = inDuration(exp.Sub(now))
+				row.Expires = inDuration(l, exp.Sub(now))
 			}
 		}
 		if !row.Active {
@@ -121,12 +122,11 @@ func (v *keysView) setLifetime(value string) {
 	}
 }
 
-func (s *Server) renderKeys(w http.ResponseWriter, v keysView, notice, errMsg string) {
-	s.renderPage(w, http.StatusOK, "keys", pageData{
-		Title:  "Pre-auth keys",
+func (s *Server) renderKeys(w http.ResponseWriter, r *http.Request, v keysView, notice, errMsg string) {
+	s.renderPage(w, r, http.StatusOK, "keys", pageData{
+		Title:  i18n.M("Pre-auth keys"),
 		Nav:    "keys",
 		Live:   true,
-		Status: s.statusView(s.poller.Snapshot()),
 		Keys:   v,
 		Notice: notice,
 		Error:  errMsg,
@@ -143,7 +143,7 @@ func (s *Server) loadKeys(r *http.Request, c *headscale.Client, showAll bool) (k
 	if err != nil {
 		return keysView{}, err
 	}
-	return s.keysView(keys, users, showAll), nil
+	return s.keysView(keys, users, showAll, s.lang(r)), nil
 }
 
 func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request) {
@@ -153,11 +153,11 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := s.loadKeys(r, c, r.URL.Query().Get("all") == "1")
 	if err != nil {
-		s.renderKeys(w, v, "", explain(err))
+		s.renderKeys(w, r, v, "", explain(s.lang(r), err))
 		return
 	}
 	v.UserID = r.URL.Query().Get("user")
-	s.renderKeys(w, v, noticeFrom(r), "")
+	s.renderKeys(w, r, v, noticeFrom(r), "")
 }
 
 func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +165,7 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
+	l := s.lang(r)
 	readForm(w, r)
 	ctx, cancel := actionCtx(r)
 	defer cancel()
@@ -180,7 +181,7 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			v, _ := s.loadKeys(r, c, false)
-			s.renderKeys(w, v, "", explain(err))
+			s.renderKeys(w, r, v, "", explain(l, err))
 			return
 		}
 		redirectDone(w, r, "/keys", "key-"+op+"d")
@@ -188,13 +189,13 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 	case "create":
 	default:
 		v, _ := s.loadKeys(r, c, false)
-		s.renderKeys(w, v, "", "Unknown action.")
+		s.renderKeys(w, r, v, "", i18n.M("Unknown action."))
 		return
 	}
 
 	v, err := s.loadKeys(r, c, false)
 	if err != nil {
-		s.renderKeys(w, v, "", explain(err))
+		s.renderKeys(w, r, v, "", explain(l, err))
 		return
 	}
 	v.UserID = r.PostFormValue("user")
@@ -203,35 +204,35 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 	v.Ephemeral = r.PostFormValue("ephemeral") != ""
 	lifetime := r.PostFormValue("lifetime")
 	v.setLifetime(lifetime)
-	fail := func(msg string) { s.renderKeys(w, v, "", msg) }
+	fail := func(msg string) { s.renderKeys(w, r, v, "", msg) }
 
 	req := headscale.PreAuthKeyRequest{UserID: v.UserID, Reusable: v.Reusable, Ephemeral: v.Ephemeral}
 	if v.UserID != "" && !slices.ContainsFunc(v.Users, func(u headscale.User) bool { return u.ID == v.UserID }) {
-		fail("Choose a user.")
+		fail(i18n.M("Choose a user."))
 		return
 	}
-	tags, msg := parseTags(v.TagsInput)
+	tags, msg := parseTags(l, v.TagsInput)
 	if msg != "" {
 		fail(msg)
 		return
 	}
 	req.Tags = tags
 	if v.UserID == "" && len(tags) == 0 {
-		fail("A key without a user needs at least one tag: devices that join with it belong to their tags.")
+		fail(i18n.M("A key without a user needs at least one tag: devices that join with it belong to their tags."))
 		return
 	}
-	for _, l := range keyLifetimes {
-		if l.Value == lifetime {
-			req.Expiration = s.now().Add(l.D)
+	for _, kl := range keyLifetimes {
+		if kl.Value == lifetime {
+			req.Expiration = s.now().Add(kl.D)
 		}
 	}
 	if req.Expiration.IsZero() {
-		fail("Choose how long the key stays valid.")
+		fail(i18n.M("Choose how long the key stays valid."))
 		return
 	}
 	k, err := c.CreatePreAuthKey(ctx, req)
 	if err != nil {
-		fail(explain(err))
+		fail(explain(l, err))
 		return
 	}
 
@@ -242,15 +243,15 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 		fresh.setLifetime(lifetime)
 		v = fresh
 	}
-	summary := "single use"
+	summary := l.T("single use")
 	if k.Reusable {
-		summary = "reusable"
+		summary = l.T("reusable")
 	}
 	if k.Ephemeral {
-		summary += ", ephemeral"
+		summary += ", " + l.T("ephemeral")
 	}
 	if exp := k.ExpiresAt(); exp != nil {
-		summary += ", valid until " + exp.Local().Format("2006-01-02 15:04")
+		summary += ", " + l.T("valid until %s", exp.Local().Format("2006-01-02 15:04"))
 	}
 	server := ""
 	if u := s.configuredServer(); u != nil {
@@ -261,5 +262,5 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 		Command: "tailscale up --login-server=" + server + " --auth-key=" + k.Key,
 		Summary: summary,
 	}
-	s.renderKeys(w, v, "Pre-auth key created. Copy it now: headscale shows it only once.", "")
+	s.renderKeys(w, r, v, i18n.M("Pre-auth key created. Copy it now: headscale shows it only once."), "")
 }

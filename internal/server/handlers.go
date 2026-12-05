@@ -11,6 +11,7 @@ import (
 
 	"github.com/nanosonde/hsadmin-desk/internal/config"
 	"github.com/nanosonde/hsadmin-desk/internal/headscale"
+	"github.com/nanosonde/hsadmin-desk/internal/i18n"
 	"github.com/nanosonde/hsadmin-desk/internal/secret"
 )
 
@@ -24,12 +25,12 @@ func (s *Server) handleMachines(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.poller.Snapshot()
-	s.renderPage(w, http.StatusOK, "machines", pageData{
-		Title:     "Machines",
+	s.renderPage(w, r, http.StatusOK, "machines", pageData{
+		Title:     i18n.M("Machines"),
 		Nav:       "machines",
 		Live:      true,
-		Status:    s.statusView(snap),
-		Machines:  s.machinesView(snap, filterFrom(r)),
+		Notice:    noticeFrom(r),
+		Machines:  s.machinesView(snap, filterFrom(r), s.lang(r)),
 		PollEvery: fmt.Sprintf("%d s", int(s.pollInterval.Seconds())),
 	})
 }
@@ -37,9 +38,9 @@ func (s *Server) handleMachines(w http.ResponseWriter, r *http.Request) {
 // handleMachineRows returns the table body for the current filter, plus the
 // counts as an out-of-band swap.
 func (s *Server) handleMachineRows(w http.ResponseWriter, r *http.Request) {
-	v := s.machinesView(s.poller.Snapshot(), filterFrom(r))
+	v := s.machinesView(s.poller.Snapshot(), filterFrom(r), s.lang(r))
 	v.OOB = true
-	s.renderPartial(w, "rows", v)
+	s.renderPartial(w, r, "rows", v)
 }
 
 // handleEvents streams server-sent events: "status" carries the header's
@@ -51,12 +52,13 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 
+	l := s.lang(r)
 	updates, cancel := s.poller.Subscribe()
 	defer cancel()
 
 	send := func() error {
 		snap := s.poller.Snapshot()
-		status, err := s.partial("status", s.statusView(snap))
+		status, err := s.partial(l, "status", s.statusView(snap, l))
 		if err != nil {
 			return err
 		}
@@ -107,36 +109,81 @@ func writeEvent(w io.Writer, name, data string) error {
 
 // --- setup ---
 
-// setupView is the connection form. The API key is never sent back.
+// setupView is the connection form and the display settings. The API key
+// is never sent back.
 type setupView struct {
 	Server     string
 	Error      string
 	StoreName  string
 	KeyFromEnv bool
 	HasKey     bool
+	// Key describes the API key in use, if headscale lists it.
+	Key *apiKeyView
+	// Settings.
+	Language      string
+	Theme         string
+	SettingsError string
 }
 
-func (s *Server) setupView(server string) setupView {
+// apiKeyView is what the settings page tells about the API key in use.
+type apiKeyView struct {
+	Prefix  string
+	Expires string // date, "" if it never expires
+	In      string // "in 5 days", "expired"
+	Class   string
+	// Advice suggests a key of 90 days or less: the key in use never
+	// expires, or lives longer than that.
+	Advice bool
+}
+
+// maxKeyLife is the API key lifetime the settings page suggests at most.
+const maxKeyLife = 90 * 24 * time.Hour
+
+func (s *Server) setupView(server string, l i18n.Lang) setupView {
 	_, env := s.secrets.(secret.Env)
-	v := setupView{Server: server, StoreName: s.secrets.Describe(), KeyFromEnv: env}
+	st := s.currentSettings()
+	v := setupView{Server: server, StoreName: s.secrets.Describe(), KeyFromEnv: env, Language: st.Language, Theme: st.Theme}
 	if u := s.configuredServer(); u != nil {
 		if v.Server == "" {
 			v.Server = u.String()
 		}
 		v.HasKey = true
 	}
+	if k := s.poller.Snapshot().APIKey; k != nil && v.HasKey {
+		kv := &apiKeyView{Prefix: strings.TrimSuffix(k.Prefix, "***")}
+		now := s.now()
+		if k.Expiration == nil || k.Expiration.IsZero() {
+			kv.In, kv.Class, kv.Advice = l.T("never expires"), "text-warning-emphasis", true
+		} else {
+			kv.Expires = k.Expiration.Local().Format("2006-01-02 15:04")
+			left := k.Expiration.Sub(now)
+			switch {
+			case left <= 0:
+				kv.In, kv.Class = l.T("expired"), "text-danger"
+			case left < warnBefore:
+				kv.In, kv.Class = inDuration(l, left), "text-warning-emphasis"
+			default:
+				kv.In = inDuration(l, left)
+			}
+			if k.CreatedAt != nil && k.Expiration.Sub(*k.CreatedAt) > maxKeyLife+24*time.Hour {
+				kv.Advice = true
+			}
+		}
+		v.Key = kv
+	}
 	return v
 }
 
 func (s *Server) handleSetupForm(w http.ResponseWriter, r *http.Request) {
-	s.renderSetup(w, http.StatusOK, s.setupView(""))
+	v := s.setupView("", s.lang(r))
+	s.renderSetup(w, r, http.StatusOK, v)
 }
 
-func (s *Server) renderSetup(w http.ResponseWriter, code int, v setupView) {
-	s.renderPage(w, code, "setup", pageData{
-		Title:  "Connect to headscale",
+func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, code int, v setupView) {
+	s.renderPage(w, r, code, "setup", pageData{
+		Title:  i18n.M("Settings"),
 		Nav:    "setup",
-		Status: s.statusView(s.poller.Snapshot()),
+		Notice: noticeFrom(r),
 		Setup:  v,
 	})
 }
@@ -145,16 +192,17 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	serverIn := r.PostFormValue("server")
 	key := strings.TrimSpace(r.PostFormValue("api_key"))
-	v := s.setupView(serverIn)
+	l := s.lang(r)
+	v := s.setupView(serverIn, l)
 	fail := func(msg string) {
 		v.Error = msg
 		// 200, not 422: htmx does not swap error responses by default.
-		s.renderSetup(w, http.StatusOK, v)
+		s.renderSetup(w, r, http.StatusOK, v)
 	}
 
 	u, err := headscale.NormalizeServerURL(serverIn)
 	if err != nil {
-		fail(err.Error())
+		fail(l.Err(err))
 		return
 	}
 	v.Server = u.String()
@@ -166,12 +214,12 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 			key, _ = s.secrets.Get(u.String())
 		}
 		if key == "" {
-			fail("Enter the API key.")
+			fail(i18n.M("Enter the API key."))
 			return
 		}
 	}
 	if !strings.HasPrefix(key, "hskey-api-") || strings.ContainsAny(key, " \t\r\n") {
-		fail("This does not look like a headscale API key (they start with hskey-api-).")
+		fail(i18n.M("This does not look like a headscale API key (they start with hskey-api-)."))
 		return
 	}
 
@@ -179,7 +227,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	c := headscale.New(u, key, s.hc)
 	if err := c.Health(ctx); err != nil {
-		fail(err.Error())
+		fail(l.Err(err))
 		return
 	}
 	ver, err := c.Version(ctx)
@@ -187,20 +235,27 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		err = headscale.CheckSupported(ver)
 	}
 	if err != nil {
-		fail(err.Error())
+		fail(l.Err(err))
 		return
 	}
 	if _, err := c.Nodes(ctx); err != nil {
-		fail(err.Error())
+		fail(l.Err(err))
 		return
 	}
 
 	if err := s.secrets.Set(u.String(), key); err != nil && !errors.Is(err, secret.ErrReadOnly) {
-		fail(err.Error())
+		fail(l.Err(err))
 		return
 	}
-	if err := config.Save(s.configDir, config.Config{Server: u.String()}); err != nil {
-		fail(err.Error())
+	s.configMu.Lock()
+	cfg, err := config.Load(s.configDir)
+	if err == nil {
+		cfg.Server = u.String()
+		err = config.Save(s.configDir, cfg)
+	}
+	s.configMu.Unlock()
+	if err != nil {
+		fail(l.Err(err))
 		return
 	}
 	if old != nil && old.String() != u.String() {

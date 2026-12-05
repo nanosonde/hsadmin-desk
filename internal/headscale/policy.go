@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/nanosonde/hsadmin-desk/internal/i18n"
 )
 
 // Policy endpoints of the v1 API, as measured against headscale 0.29.8:
@@ -21,7 +23,7 @@ import (
 //   - Requests over 4 MiB are refused (gRPC limit).
 
 // ErrNoPolicy means headscale has no policy yet (database mode).
-var ErrNoPolicy = errors.New("headscale has no policy yet")
+var ErrNoPolicy = i18n.Errorf("headscale has no policy yet")
 
 // MaxPolicySize is the largest policy hsadmin-desk sends. headscale's own
 // limit is 4 MiB for the whole request.

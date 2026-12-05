@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/nanosonde/hsadmin-desk/internal/i18n"
 )
 
 const (
@@ -89,8 +91,8 @@ func (s *Server) validSession(r *http.Request) bool {
 // handleAuth exchanges a one-time launch token for a session cookie.
 func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
 	if !s.consumeToken(r.URL.Query().Get("t")) {
-		s.renderMessage(w, http.StatusForbidden, "Link expired",
-			"This sign-in link was already used or has expired. Start hsadmin-desk again to open a new window.")
+		s.renderMessage(w, r, http.StatusForbidden, i18n.M("Link expired"),
+			i18n.M("This sign-in link was already used or has expired. Start hsadmin-desk again to open a new window."))
 		return
 	}
 	id := randomToken()
@@ -165,8 +167,8 @@ func (s *Server) secure(next http.Handler) http.Handler {
 			return
 		}
 		if !s.validSession(r) {
-			s.renderMessage(w, http.StatusForbidden, "Not signed in",
-				"Open hsadmin-desk from its program icon: it signs this browser in with a one-time link.")
+			s.renderMessage(w, r, http.StatusForbidden, i18n.M("Not signed in"),
+				i18n.M("Open hsadmin-desk from its program icon: it signs this browser in with a one-time link."))
 			return
 		}
 		next.ServeHTTP(w, r)

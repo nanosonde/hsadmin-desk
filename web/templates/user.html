@@ -1,21 +1,21 @@
 {{define "content"}}
-<nav class="crumbs" aria-label="Breadcrumb"><a href="/users">Users</a> /</nav>
+<nav class="crumbs" aria-label="{{t "Breadcrumb"}}"><a href="/users">{{t "Users"}}</a> /</nav>
 {{template "alerts" .}}
 {{- if .User.Found}}{{with .User}}
 <div class="page-head">
   <div>
     <h1>{{.User.Name}}</h1>
-    <p class="page-sub">{{with .User.DisplayName}}{{.}} · {{end}}{{with .User.Email}}{{.}} · {{end}}{{.User.Machines}} {{if eq .User.Machines 1}}machine{{else}}machines{{end}}{{with .User.Created}} · created {{.}}{{end}}</p>
+    <p class="page-sub">{{with .User.DisplayName}}{{.}} · {{end}}{{with .User.Email}}{{.}} · {{end}}{{n .User.Machines "%d machine" "%d machines"}}{{with .User.Created}} · {{t "created %s" .}}{{end}}</p>
   </div>
   <div class="head-actions">
-    <a class="btn btn-outline-primary" href="/keys?user={{.User.ID}}">New pre-auth key</a>
-    <a class="btn btn-primary" href="/machines/register?user={{.User.Name}}">Add device</a>
+    <a class="btn btn-outline-primary" href="/keys?user={{.User.ID}}">{{t "New pre-auth key"}}</a>
+    <a class="btn btn-primary" href="/machines/register?user={{.User.Name}}">{{t "Add device"}}</a>
   </div>
 </div>
 
 <div class="table-card">
   <table class="table list mb-0">
-    <thead><tr><th scope="col">Machine</th><th scope="col">Address</th><th scope="col">Status</th><th scope="col">Key expiry</th></tr></thead>
+    <thead><tr><th scope="col">{{t "Machine"}}</th><th scope="col">{{t "Address"}}</th><th scope="col">{{t "Status"}}</th><th scope="col">{{t "Key expiry"}}</th></tr></thead>
     <tbody>
     {{- range .Machines}}
     <tr>
@@ -25,7 +25,7 @@
       <td class="nowrap {{.ExpiryClass}}">{{.Expiry}}</td>
     </tr>
     {{- else}}
-    <tr><td colspan="4" class="empty">This user has no machines.</td></tr>
+    <tr><td colspan="4" class="empty">{{t "This user has no machines."}}</td></tr>
     {{- end}}
     </tbody>
   </table>
@@ -33,35 +33,35 @@
 
 {{- if .PolicyRead}}
 <section class="panel user-policy" aria-labelledby="h-policy">
-  <h2 id="h-policy">In the policy</h2>
-  <p class="mb-1">{{if .Groups}}Member of {{range .Groups}}<a class="entry entry-group" href="/policy/groups?edit={{.}}">{{.}}</a>{{end}}{{else}}Not in any group.{{end}}</p>
-  <p class="panel-help mb-0">{{if .Uses}}Rules, tag owners or approvals name <span class="mono">{{.Ref}}</span> directly in {{.Uses}} {{if eq .Uses 1}}place{{else}}places{{end}}.{{else}}No rule names <span class="mono">{{.Ref}}</span> directly.{{end}} From the saved policy; <a href="/policy/groups">change groups</a>.</p>
+  <h2 id="h-policy">{{t "In the policy"}}</h2>
+  <p class="mb-1">{{if .Groups}}{{t "Member of"}} {{range .Groups}}<a class="entry entry-group" href="/policy/groups?edit={{.}}">{{.}}</a>{{end}}{{else}}{{t "Not in any group."}}{{end}}</p>
+  <p class="panel-help mb-0">{{if .Uses}}{{if eq .Uses 1}}{{th "Rules, tag owners or approvals name <span class=\"mono\">%s</span> directly in 1 place." .Ref}}{{else}}{{th "Rules, tag owners or approvals name <span class=\"mono\">%s</span> directly in %s places." .Ref .Uses}}{{end}}{{else}}{{th "No rule names <span class=\"mono\">%s</span> directly." .Ref}}{{end}} {{th "From the saved policy; <a href=\"/policy/groups\">change groups</a>."}}</p>
 </section>
 {{- end}}
 
 <div class="panel-grid">
   <section class="panel" aria-labelledby="h-rename">
-    <h2 id="h-rename">Rename</h2>
-    <p class="panel-help">Policies refer to users as <span class="mono">name@</span>.{{if or .Groups .Uses}} <strong>This user is in the policy:</strong> after renaming, change <span class="mono">{{.Ref}}</span> there too, or the entries match nobody.{{else}} Update the policy after renaming.{{end}}</p>
+    <h2 id="h-rename">{{t "Rename"}}</h2>
+    <p class="panel-help">{{th "Policies refer to users as <span class=\"mono\">name@</span>."}}{{if or .Groups .Uses}} {{th "<strong>This user is in the policy:</strong> after renaming, change <span class=\"mono\">%s</span> there too, or the entries match nobody." .Ref}}{{else}} {{t "Update the policy after renaming."}}{{end}}</p>
     <form method="post" action="/users/{{.User.ID}}" class="inline-form" hx-disabled-elt="find button">
       <input type="hidden" name="op" value="rename">
-      <label class="visually-hidden" for="name">New name</label>
+      <label class="visually-hidden" for="name">{{t "New name"}}</label>
       <input class="form-control{{if eq .Section "rename"}} is-invalid{{end}}" id="name" name="name" value="{{.NameInput}}" required maxlength="100" autocomplete="off" spellcheck="false">
-      <button class="btn btn-primary" type="submit">Rename</button>
+      <button class="btn btn-primary" type="submit">{{t "Rename"}}</button>
     </form>
   </section>
 
   <section class="panel panel-danger" aria-labelledby="h-delete">
-    <h2 id="h-delete">Delete user</h2>
+    <h2 id="h-delete">{{t "Delete user"}}</h2>
     {{- if .User.Machines}}
-    <p class="panel-help">headscale deletes only users without machines. Delete or tag this user's machines first.</p>
+    <p class="panel-help">{{t "headscale deletes only users without machines. Delete or tag this user's machines first."}}</p>
     {{- else}}
-    <p class="panel-help">Type <strong>{{.User.Name}}</strong> to confirm.</p>
+    <p class="panel-help">{{th "Type <strong>%s</strong> to confirm." .User.Name}}</p>
     <form method="post" action="/users/{{.User.ID}}" class="inline-form" hx-disabled-elt="find button">
       <input type="hidden" name="op" value="delete">
-      <label class="visually-hidden" for="delete-confirm">User name</label>
+      <label class="visually-hidden" for="delete-confirm">{{t "User name"}}</label>
       <input class="form-control{{if eq .Section "delete"}} is-invalid{{end}}" id="delete-confirm" name="confirm" required autocomplete="off" spellcheck="false">
-      <button class="btn btn-danger" type="submit">Delete user</button>
+      <button class="btn btn-danger" type="submit">{{t "Delete user"}}</button>
     </form>
     {{- end}}
   </section>
@@ -69,8 +69,8 @@
 {{end}}
 {{- else if not .Error}}
 <div class="narrow">
-  <h1>User not found</h1>
-  <p>This user does not exist (any more). <a href="/users">Back to the user list</a>.</p>
+  <h1>{{t "User not found"}}</h1>
+  <p>{{th "This user does not exist (any more). <a href=\"/users\">Back to the user list</a>."}}</p>
 </div>
 {{- end}}
 {{end}}

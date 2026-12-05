@@ -1,7 +1,7 @@
 # hsadmin-desk: plan and decisions
 
-Status: phase 1 started 2026-12-04; phase 2 done the same day; phases 3a
-and 3b done 2026-12-05. This file records what was decided and why,
+Status: phase 1 started 2026-12-04; phase 2 done the same day; phases 3a,
+3b and 4 done 2026-12-05. This file records what was decided and why,
 so work can continue without the original conversation.
 
 ## Goal
@@ -65,7 +65,10 @@ the ideas are reused, none of its code:
   are reordered with ↑/↓ buttons (plain forms) instead of Sortable.js.
 - **`tailscale/hujson`** (BSD-3) parses the policy for the structured tabs;
   `internal/policy` edits its syntax tree so comments and layout survive.
-- go-i18n with `de` and `en`.
+- German and English through a small catalog of our own (`internal/i18n`),
+  not go-i18n: the English text is the key (gettext style), German and
+  English share the plural rule, a Go map literal refuses duplicate keys,
+  and one test finds every message in code and templates (see phase 4).
 - Frontend files are **vendored and pinned**. `scripts/vendor.sh` downloads
   them from the npm registry, checks the sha512 integrity value, and records
   sha256 sums in `web/static/vendor/SHA256SUMS`.
@@ -210,7 +213,7 @@ The API key is full admin over the VPN, because headscale keys have no scopes.
 | **2** (done) | Actions on machines, users, pre-auth keys and routes; pending-device approval |
 | **3a** (done) | Raw ACL editor: check, diff, optimistic lock, save, history, rollback |
 | **3b** (done) | Structured ACL tabs with suggestions; comment-preserving edits via `tailscale/hujson` |
-| 4 | German and English, dark mode, polish, key-expiry warnings, release workflow, docs |
+| **4** (done, see open points) | German and English, dark mode, polish, key-expiry warnings, release workflow, docs |
 | 5 | headscale 0.30 client (OpenAPI-generated) and version detection |
 
 ## Phase 1: status (2026-12-04, second session)
@@ -438,4 +441,70 @@ series and Go version changes read from the previous release's
   user page reminds of it; the warnings show the stale name).
 - Still from 3a: no warning when leaving the text editor with unsaved
   edits; CodeMirror colours in dark mode (phase 4).
+
+## Phase 4: status (2026-12-05, sixth session)
+
+The release workflow already existed (phase 1); the first release with
+phase 3b is `hsadmin-desk-20261205-138b2fc`, built from the branch
+`feat/phase-3a-policy-editor` with `gh workflow run release.yml --ref …`.
+
+**Done:**
+- `internal/i18n`: `Lang` (`de`, `en`); `T` (translate, then `Sprintf`
+  only if there are arguments, so a `%` in a message without arguments is
+  safe), `N` (plural: one/other), `Err` (translates errors that implement
+  `Translatable`); `Error`/`Errorf`/`Msg` carry message and arguments and
+  are translated when shown (draft change descriptions, refusals of package
+  `policy`, the client's errors; `headscale.StatusError` too, its message
+  from headscale stays English). `M` marks constants that the template
+  translates where they are shown. `FromAcceptLanguage` picks `de` or `en`,
+  English when the browser names neither.
+- Templates are parsed once per language with the functions `t`, `th`
+  (trusted HTML from the catalog, arguments escaped), `n` and `lang`.
+  `renderPage` takes the request, picks the language (setting, else
+  `Accept-Language`) and fills in `Status`. SSE renders the status bar in
+  the language of the `/events` request. Strings computed in Go are either
+  formatted in the request's language or passed as English and translated
+  by `{{t …}}`; translating an already German text leaves it unchanged.
+- Catalog `internal/i18n/de.go` (≈515 messages, "du", Gerät for
+  machine/device, Richtlinie for policy). `TestCatalog` extracts every
+  message (template `t`/`th`/`n`, Go `i18n.M`/`Msg`/`Errorf`, `.T`, `.N`,
+  `refuse`, `odd`) and fails on a missing or unused translation, on
+  different `fmt` verbs (in order) and on different HTML tags.
+- Settings (`POST /settings`, on the page formerly called Connection, now
+  **Settings**): language (browser/de/en) and theme (system/light/dark),
+  stored in `config.json` (`language`, `theme`; setup now keeps them when it
+  saves the server). The answer reloads the page fully (`HX-Redirect`)
+  because `lang` and `data-bs-theme` sit on `<html>`, which boosted
+  navigation keeps.
+- Dark mode: the server writes `data-bs-theme`; for "system",
+  `static/js/theme.js` (in `<head>`, not deferred, allowed by the CSP as a
+  file) sets it from `prefers-color-scheme` before the first paint and
+  follows changes. CodeMirror's token colours and the header have dark
+  variants.
+- Key expiry: the settings page shows the API key in use (prefix, date,
+  time left) and, if it never expires or lives longer than 90 days, the
+  commands to replace it; the header warning links there. The machine list
+  has an **Expiring** filter (expired or within 14 days) and a count link.
+- The text editor asks before leaving with unsaved edits (`htmx:confirm`
+  for boosted links, `beforeunload` for closing; submitting the editor's own
+  form or its undo link does not ask). JavaScript texts come from
+  `data-…` attributes on `<html>`.
+- Tests: `TestCatalog`, `TestTranslate`, `TestFromAcceptLanguage`; server
+  tests for German pages, setting over browser, settings kept across setup
+  and restart, invalid values, API key notes. Browser check section 10:
+  German and dark via the settings form, dark colours of page and
+  CodeMirror, the expiring filter, the leave warning (dialog declined), back
+  to automatic; now 80 checks. Screenshots `machines-de-dark.png` and
+  `policy-de-dark.png`.
+- Fixed on the way: the text editor's undo link inherited the form's
+  `hx-disabled-elt="find .editor-actions"`, which finds nothing from a link
+  (htmx console error); it now disables itself.
+
+**Open:**
+- The leave warning covers the text editor only; the structured tabs' forms
+  hold at most one entry, so losing one is cheap.
+- After **Check** the editor no longer counts as edited, although its text
+  may still differ from the server's.
+- Dates are shown as `YYYY-MM-DD HH:MM` in both languages.
+- headscale's own messages (after "headscale refused:") stay English.
 

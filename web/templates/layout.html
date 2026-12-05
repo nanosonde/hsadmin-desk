@@ -1,10 +1,12 @@
 {{define "layout"}}<!doctype html>
-<html lang="en" data-bs-theme="light">
+<html lang="{{lang}}" data-bs-theme="{{if eq .Theme "dark"}}dark{{else}}light{{end}}"{{if not .Theme}} data-theme-auto{{end}} data-copied="{{t "Copied"}}" data-select-copy="{{t "Selected: copy it"}}" data-leave-unsaved="{{t "The policy text has unsaved edits. Leave the page anyway?"}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
-<title>{{.Title}} · hsadmin-desk</title>
+<title>{{t .Title}} · hsadmin-desk</title>
+<script src="/static/js/theme.js"></script>
 <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
 <link rel="stylesheet" href="/static/vendor/codemirror.css">
 <link rel="stylesheet" href="/static/css/app.css">
@@ -19,12 +21,12 @@
 <div class="app"{{if .Live}} hx-ext="sse" sse-connect="/events"{{end}}>
 <header class="app-header">
   <a class="app-brand" href="/">hsadmin-desk</a>
-  <nav class="app-nav" aria-label="Main">
-    <a href="/machines"{{if eq .Nav "machines"}} class="active" aria-current="page"{{end}}>Machines</a>
-    <a href="/users"{{if eq .Nav "users"}} class="active" aria-current="page"{{end}}>Users</a>
-    <a href="/keys"{{if eq .Nav "keys"}} class="active" aria-current="page"{{end}}>Pre-auth keys</a>
-    <a href="/policy/rules"{{if eq .Nav "policy"}} class="active" aria-current="page"{{end}}>Policy</a>
-    <a href="/setup"{{if eq .Nav "setup"}} class="active" aria-current="page"{{end}}>Connection</a>
+  <nav class="app-nav" aria-label="{{t "Main"}}">
+    <a href="/machines"{{if eq .Nav "machines"}} class="active" aria-current="page"{{end}}>{{t "Machines"}}</a>
+    <a href="/users"{{if eq .Nav "users"}} class="active" aria-current="page"{{end}}>{{t "Users"}}</a>
+    <a href="/keys"{{if eq .Nav "keys"}} class="active" aria-current="page"{{end}}>{{t "Pre-auth keys"}}</a>
+    <a href="/policy/rules"{{if eq .Nav "policy"}} class="active" aria-current="page"{{end}}>{{t "Policy"}}</a>
+    <a href="/setup"{{if eq .Nav "setup"}} class="active" aria-current="page"{{end}}>{{t "Settings"}}</a>
   </nav>
   <div id="status" class="app-status" role="status"{{if .Live}} sse-swap="status"{{end}}>{{template "status" .Status}}</div>
 </header>

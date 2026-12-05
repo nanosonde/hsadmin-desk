@@ -79,7 +79,7 @@ func (s *Server) machineView(snap live.Snapshot, id string, l i18n.Lang) machine
 	v.NameInput = n.DisplayName()
 	v.TagsInput = strings.Join(n.Tags, " ")
 	if !n.CreatedAt.IsZero() {
-		v.Created = n.CreatedAt.Local().Format("2006-01-02 15:04")
+		v.Created = l.DateTime(n.CreatedAt)
 	}
 	v.Method = l.T(registerMethods[n.RegisterMethod])
 

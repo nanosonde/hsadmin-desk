@@ -18,6 +18,7 @@ import (
 	"html/template"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Lang is a supported user interface language.
@@ -148,6 +149,21 @@ func FromAcceptLanguage(header string) Lang {
 	}
 	return best
 }
+
+// Date formats t's day in local time: 2026-12-05 in English (ISO, as the
+// rest of the tool's output), 05.12.2026 in German.
+func (l Lang) Date(t time.Time) string {
+	if l == DE {
+		return t.Local().Format("02.01.2006")
+	}
+	return t.Local().Format("2006-01-02")
+}
+
+// DateTime formats t in local time to the minute.
+func (l Lang) DateTime(t time.Time) string { return l.Date(t) + t.Local().Format(" 15:04") }
+
+// DateTimeSec formats t in local time to the second.
+func (l Lang) DateTimeSec(t time.Time) string { return l.Date(t) + t.Local().Format(" 15:04:05") }
 
 // Funcs returns the template functions for l:
 //

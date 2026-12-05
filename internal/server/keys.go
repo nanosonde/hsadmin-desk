@@ -80,13 +80,13 @@ func (s *Server) keysView(keys []headscale.PreAuthKey, users []headscale.User, s
 			row.User = k.User.Name
 		}
 		if k.CreatedAt != nil {
-			row.Created = k.CreatedAt.Local().Format("2006-01-02 15:04")
+			row.Created = l.DateTime(*k.CreatedAt)
 		}
 		exp := k.ExpiresAt()
 		switch {
 		case exp != nil && !exp.After(now):
 			row.State, row.StateClass = i18n.M("expired"), "text-body-secondary"
-			row.Expires = exp.Local().Format("2006-01-02 15:04")
+			row.Expires = l.DateTime(*exp)
 		case k.Used && !k.Reusable:
 			row.State, row.StateClass = i18n.M("used"), "text-body-secondary"
 		default:
@@ -251,7 +251,7 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 		summary += ", " + l.T("ephemeral")
 	}
 	if exp := k.ExpiresAt(); exp != nil {
-		summary += ", " + l.T("valid until %s", exp.Local().Format("2006-01-02 15:04"))
+		summary += ", " + l.T("valid until %s", l.DateTime(*exp))
 	}
 	server := ""
 	if u := s.configuredServer(); u != nil {

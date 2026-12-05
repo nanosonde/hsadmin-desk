@@ -155,7 +155,7 @@ func (s *Server) setupView(server string, l i18n.Lang) setupView {
 		if k.Expiration == nil || k.Expiration.IsZero() {
 			kv.In, kv.Class, kv.Advice = l.T("never expires"), "text-warning-emphasis", true
 		} else {
-			kv.Expires = k.Expiration.Local().Format("2006-01-02 15:04")
+			kv.Expires = l.DateTime(*k.Expiration)
 			left := k.Expiration.Sub(now)
 			switch {
 			case left <= 0:

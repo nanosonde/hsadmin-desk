@@ -115,7 +115,14 @@ type policyView struct {
 	Draft        bool
 	DraftChanges []string
 	DraftStale   bool
+
+	// kept is the text that survives leaving the page: the server's, or
+	// the draft's.
+	kept string
 }
+
+// Unsaved reports whether leaving the page would lose the editor's text.
+func (v policyView) Unsaved() bool { return v.Loaded && !v.FileMode && v.Text != v.kept }
 
 // historyRow is one line of the history list.
 type historyRow struct {
@@ -161,8 +168,6 @@ func countLines(s string) int {
 	return n
 }
 
-func localTime(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") }
-
 // serverPolicy reads the current policy. exists is false when headscale has
 // none yet.
 func (s *Server) serverPolicy(r *http.Request, c *headscale.Client) (p headscale.Policy, exists bool, err error) {
@@ -176,13 +181,14 @@ func (s *Server) serverPolicy(r *http.Request, c *headscale.Client) (p headscale
 }
 
 // describe fills the fields that describe the server's version.
-func (v *policyView) describe(p headscale.Policy, exists bool) {
+func (v *policyView) describe(p headscale.Policy, exists bool, l i18n.Lang) {
 	v.Loaded = true
 	v.NoPolicy = !exists
 	v.FileMode = exists && p.FileMode()
 	v.Lines = countLines(p.Text)
+	v.kept = p.Text
 	if p.UpdatedAt != nil {
-		v.UpdatedAt = localTime(*p.UpdatedAt)
+		v.UpdatedAt = l.DateTimeSec(*p.UpdatedAt)
 	}
 }
 
@@ -209,7 +215,7 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := policyView{Text: p.Text, Base: lockToken(p, exists)}
-	v.describe(p, exists)
+	v.describe(p, exists, l)
 	notice := noticeFrom(r)
 	if id := r.URL.Query().Get("restore"); id != "" {
 		e, text, err := s.historyEntry(id)
@@ -217,13 +223,14 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 			s.renderPolicy(w, r, v, "", s.lang(r).Err(err))
 			return
 		}
-		v.Text, v.RestoredFrom, v.RestoredFromTime = text, e.ID, localTime(e.Time)
+		v.Text, v.RestoredFrom, v.RestoredFromTime = text, e.ID, l.DateTimeSec(e.Time)
 		s.renderPolicy(w, r, v, "", "")
 		return
 	}
 	if d := s.currentDraft(); d != nil {
 		v.DraftStale = d.base != v.Base
 		v.Text, v.Base, v.Draft, v.DraftChanges = d.text, d.base, true, changeTexts(s.lang(r), d.changes)
+		v.kept = d.text
 		if r.URL.Query().Get("review") == "1" {
 			notice, errMsg := s.reviewPolicy(r, c, &v, p, exists)
 			s.renderPolicy(w, r, v, notice, errMsg)
@@ -308,7 +315,7 @@ func (s *Server) handlePolicyAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if id := r.PostFormValue("restored_from"); policyhistory.ValidID(id) {
 		if e, _, err := s.historyEntry(id); err == nil {
-			v.RestoredFrom, v.RestoredFromTime = e.ID, localTime(e.Time)
+			v.RestoredFrom, v.RestoredFromTime = e.ID, l.DateTimeSec(e.Time)
 		}
 	}
 	draft := s.currentDraft()
@@ -328,7 +335,10 @@ func (s *Server) handlePolicyAction(w http.ResponseWriter, r *http.Request) {
 		s.renderPolicy(w, r, v, "", explain(l, err))
 		return
 	}
-	v.describe(cur, exists)
+	v.describe(cur, exists, l)
+	if v.Draft {
+		v.kept = draft.text
+	}
 	current := lockToken(cur, exists)
 	v.DraftStale = v.Draft && draft.base != current
 
@@ -461,10 +471,10 @@ var kindLabels = map[policyhistory.Kind]string{
 	policyhistory.Found: i18n.M("Found on the server"),
 }
 
-func historyRowFor(e policyhistory.Entry, currentHash string) historyRow {
+func historyRowFor(e policyhistory.Entry, currentHash string, l i18n.Lang) historyRow {
 	return historyRow{
 		ID:           e.ID,
-		Time:         localTime(e.Time),
+		Time:         l.DateTimeSec(e.Time),
 		Kind:         kindLabels[e.Kind],
 		Short:        e.SHA256[:12],
 		Lines:        e.Lines,
@@ -508,7 +518,7 @@ func (s *Server) handlePolicyHistory(w http.ResponseWriter, r *http.Request) {
 		errs = append(errs, err.Error())
 	}
 	for _, e := range list {
-		v.Rows = append(v.Rows, historyRowFor(e, currentHash))
+		v.Rows = append(v.Rows, historyRowFor(e, currentHash, l))
 	}
 	s.renderHistory(w, r, "policy-history", http.StatusOK, v, strings.Join(errs, " "))
 }
@@ -538,6 +548,6 @@ func (s *Server) handlePolicyVersion(w http.ResponseWriter, r *http.Request) {
 	if v.Current {
 		currentHash = e.SHA256
 	}
-	v.Entry = historyRowFor(e, currentHash)
+	v.Entry = historyRowFor(e, currentHash, l)
 	s.renderHistory(w, r, "policy-version", http.StatusOK, v, errMsg)
 }

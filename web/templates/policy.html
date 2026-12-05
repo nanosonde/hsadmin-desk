@@ -27,7 +27,7 @@
 {{- end}}
 
 {{- if .Loaded}}
-<form id="policy-form" method="post" action="/policy" class="policy-form" hx-disabled-elt="find .editor-actions">
+<form id="policy-form" method="post" action="/policy" class="policy-form" hx-disabled-elt="find .editor-actions"{{if .Unsaved}} data-dirty{{end}}>
   <input type="hidden" name="base" value="{{.Base}}">
   <input type="hidden" name="reviewed" value="{{.Reviewed}}">
   {{- with .RestoredFrom}}<input type="hidden" name="restored_from" value="{{.}}">{{end}}

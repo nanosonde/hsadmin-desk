@@ -314,3 +314,38 @@ func TestDiffView(t *testing.T) {
 		t.Error("lock token")
 	}
 }
+
+// TestPolicyUnsavedMark: the editor's form counts as edited while its text
+// differs from the server's, also after the server answered a Check.
+func TestPolicyUnsavedMark(t *testing.T) {
+	e := newEnv(t)
+	c := e.login()
+	e.connect(c)
+	e.hs.setPolicy(allowAll)
+	const mark = `<form id="policy-form"`
+	dirty := func(w *httptest.ResponseRecorder) bool {
+		t.Helper()
+		body := w.Body.String()
+		i := strings.Index(body, mark)
+		if i < 0 {
+			t.Fatalf("no editor form:\n%s", body)
+		}
+		tag := body[i : i+strings.Index(body[i:], ">")]
+		return strings.Contains(tag, " data-dirty")
+	}
+
+	w := e.get(c, "/policy")
+	if dirty(w) {
+		t.Error("the server's text counts as edited")
+	}
+	base, _ := fields(t, w)
+	mine := strings.Replace(allowAll, "everyone", "mine", 1)
+	for _, op := range []string{"check", "review"} {
+		if !dirty(e.post(c, "/policy", url.Values{"op": {op}, "policy": {mine}, "base": {base}})) {
+			t.Errorf("%s forgets the edit", op)
+		}
+		if dirty(e.post(c, "/policy", url.Values{"op": {op}, "policy": {allowAll}, "base": {base}})) {
+			t.Errorf("%s of the server's text counts as edited", op)
+		}
+	}
+}

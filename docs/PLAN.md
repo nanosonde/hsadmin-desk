@@ -503,8 +503,16 @@ phase 3b is `hsadmin-desk-20261205-138b2fc`, built from the branch
 **Open:**
 - The leave warning covers the text editor only; the structured tabs' forms
   hold at most one entry, so losing one is cheap.
-- After **Check** the editor no longer counts as edited, although its text
-  may still differ from the server's.
-- Dates are shown as `YYYY-MM-DD HH:MM` in both languages.
 - headscale's own messages (after "headscale refused:") stay English.
+
+**Done after the phase-4 release** (2026-12-05, seventh session):
+- Dates follow the language: `i18n.Lang.Date`, `DateTime`, `DateTimeSec`
+  (German `05.12.2026 14:30`, English ISO). `<input type="date">` values
+  stay ISO.
+- The editor form carries `data-dirty` from the server whenever its text
+  differs from what survives leaving (the server's text, or the draft's):
+  `policyView.Unsaved`. So the leave warning also holds after Check, Review
+  and a restore.
+- Decided: target only the latest stable headscale (0.29.8). Phase 5 (0.30)
+  waits until 0.30 is released and the user asks for it.
 

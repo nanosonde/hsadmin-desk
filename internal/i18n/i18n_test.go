@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // str is a Go or template string literal.
@@ -189,5 +190,20 @@ func TestFuncsEscapeArguments(t *testing.T) {
 	th := EN.Funcs()["th"].(func(string, ...any) template.HTML)
 	if got := th("<b>%s</b>", "<script>"); got != "<b>&lt;script&gt;</b>" {
 		t.Errorf("th = %q", got)
+	}
+}
+
+func TestDates(t *testing.T) {
+	at := time.Date(2026, 12, 5, 9, 7, 3, 0, time.Local)
+	for _, c := range []struct{ got, want string }{
+		{EN.Date(at), "2026-12-05"},
+		{DE.Date(at), "05.12.2026"},
+		{EN.DateTime(at), "2026-12-05 09:07"},
+		{DE.DateTime(at), "05.12.2026 09:07"},
+		{DE.DateTimeSec(at), "05.12.2026 09:07:03"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%q, want %q", c.got, c.want)
+		}
 	}
 }

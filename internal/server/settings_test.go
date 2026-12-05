@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -83,4 +84,13 @@ func TestSettingsShowAPIKeyExpiry(t *testing.T) {
 		t.Error("advice for a key that expires within 90 days")
 	}
 	checkPage(t, "header", e.get(c, "/machines"), http.StatusOK, `<a class="key-warning" href="/setup#api-key">API key expires in 4 days</a>`)
+	if !regexp.MustCompile(`expires \d{4}-\d\d-\d\d \d\d:\d\d <span`).MatchString(w.Body.String()) {
+		t.Error("English page shows no ISO date")
+	}
+
+	// German pages write dates as 05.12.2026.
+	w = e.do(http.MethodGet, "/setup", nil, withCookie(c), withHeader("Accept-Language", "de"))
+	if !regexp.MustCompile(`\d\d\.\d\d\.\d{4} \d\d:\d\d <span class="[^"]*">\(in 4 Tagen\)`).MatchString(w.Body.String()) {
+		t.Errorf("German page shows no German date:\n%s", w.Body.String())
+	}
 }

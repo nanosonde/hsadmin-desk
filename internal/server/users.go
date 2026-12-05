@@ -44,12 +44,12 @@ type userView struct {
 	Uses       int
 }
 
-func (s *Server) userRows(users []headscale.User, snap live.Snapshot) []userRow {
+func (s *Server) userRows(users []headscale.User, snap live.Snapshot, l i18n.Lang) []userRow {
 	rows := make([]userRow, 0, len(users))
 	for _, u := range users {
 		row := userRow{ID: u.ID, Name: u.Name, DisplayName: u.DisplayName, Email: u.Email}
 		if !u.CreatedAt.IsZero() {
-			row.Created = u.CreatedAt.Local().Format("2006-01-02")
+			row.Created = l.Date(u.CreatedAt)
 		}
 		for _, n := range snap.Nodes {
 			if n.User.ID == u.ID && len(n.Tags) == 0 {
@@ -89,7 +89,7 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 		s.renderUsers(w, r, usersView{}, "", explain(l, err))
 		return
 	}
-	s.renderUsers(w, r, usersView{Rows: s.userRows(users, s.poller.Snapshot())}, noticeFrom(r), "")
+	s.renderUsers(w, r, usersView{Rows: s.userRows(users, s.poller.Snapshot(), l)}, noticeFrom(r), "")
 }
 
 // handleUsersAction creates a user.
@@ -109,7 +109,7 @@ func (s *Server) handleUsersAction(w http.ResponseWriter, r *http.Request) {
 	}
 	fail := func(msg string) {
 		if users, err := c.Users(ctx); err == nil {
-			v.Rows = s.userRows(users, s.poller.Snapshot())
+			v.Rows = s.userRows(users, s.poller.Snapshot(), l)
 		}
 		s.renderUsers(w, r, v, "", msg)
 	}
@@ -144,7 +144,7 @@ func (s *Server) loadUser(r *http.Request, c *headscale.Client, id string) (user
 	}
 	snap := s.poller.Snapshot()
 	v := userView{}
-	for _, row := range s.userRows(users, snap) {
+	for _, row := range s.userRows(users, snap, s.lang(r)) {
 		if row.ID == id {
 			v.Found, v.User, v.NameInput = true, row, row.Name
 		}

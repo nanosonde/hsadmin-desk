@@ -78,6 +78,7 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
   names the user, with a reminder when renaming such a user.
 - German user interface. The language follows the browser, or is chosen
   under **Settings**; messages from headscale itself stay in English.
+  German pages write dates as `05.12.2026`.
 - Dark mode, following the system or chosen under **Settings**; the policy
   editor's syntax colours are adapted too.
 - **Settings** (formerly **Connection**) also shows when the API key in use
@@ -85,7 +86,9 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
   or lives longer. The header's expiry warning links there.
 - Machine list: filter **Expiring** shows machines whose key has expired or
   expires within 14 days; the counts link to it.
-- Leaving the policy text editor with unsaved edits asks first.
+- Leaving the policy text editor with unsaved edits asks first, also after
+  **Check** or **Review changes**, and after loading a version from the
+  history.
 
 ### Fixed
 

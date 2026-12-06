@@ -284,13 +284,13 @@ func TestPolicyFileMode(t *testing.T) {
 	e.hs.mu.Unlock()
 
 	w := e.get(c, "/policy")
-	checkPage(t, "file mode", w, http.StatusOK, "Read from a file on the server", "can be checked here but not saved", `value="check"`)
+	checkPage(t, "file mode", w, http.StatusOK, "Read from a file on the server", "can be checked here but not saved", `<span class="mono">headscale-os-policy-to-db</span> does both`, `value="check"`)
 	if strings.Contains(w.Body.String(), `value="review"`) {
 		t.Error("file mode offers a review")
 	}
 	base, _ := fields(t, w)
 	form := url.Values{"op": {"save"}, "policy": {allowAll + "\n"}, "base": {base}, "reviewed": {policyhistory.Hash(allowAll + "\n")}}
-	checkPage(t, "file mode save", e.post(c, "/policy", form), http.StatusOK, "Set policy.mode: database in headscale")
+	checkPage(t, "file mode save", e.post(c, "/policy", form), http.StatusOK, "Set policy.mode: database in headscale", "headscale-os-policy-to-db does both")
 	if list, _ := e.s.history.List(e.hs.URL); len(list) != 0 {
 		t.Errorf("file mode wrote history: %+v", list)
 	}

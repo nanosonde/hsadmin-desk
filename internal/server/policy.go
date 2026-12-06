@@ -439,7 +439,7 @@ func explainPolicy(l i18n.Lang, err error) string {
 	}
 	switch {
 	case strings.Contains(se.Message, "update is disabled for modes other than 'database'"):
-		return l.T("headscale reads the policy from a file (policy.mode: file), so it cannot be changed here. Set policy.mode: database in headscale's configuration and import the file once with: headscale policy set -f <file>.")
+		return l.T("headscale reads the policy from a file (policy.mode: file), so it cannot be changed here. Set policy.mode: database in headscale's configuration and import the file once with: headscale policy set -f <file>. On a headscale-os appliance, headscale-os-policy-to-db does both.")
 	case strings.Contains(se.Message, "larger than max"):
 		return l.T("The policy is too large for headscale.")
 	case strings.Contains(se.Message, "parsing policy"):

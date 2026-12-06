@@ -35,6 +35,9 @@
 <section class="panel user-policy" aria-labelledby="h-policy">
   <h2 id="h-policy">{{t "In the policy"}}</h2>
   <p class="mb-1">{{if .Groups}}{{t "Member of"}} {{range .Groups}}<a class="entry entry-group" href="/policy/groups?edit={{.}}">{{.}}</a>{{end}}{{else}}{{t "Not in any group."}}{{end}}</p>
+  {{- if .Unsaved}}
+  <p class="mb-1">{{n .Unsaved "The policy has %d unsaved change." "The policy has %d unsaved changes."}} <a href="/policy?review=1">{{t "Review and save"}}</a></p>
+  {{- end}}
   <p class="panel-help mb-0">{{if .Uses}}{{if eq .Uses 1}}{{th "Rules, tag owners or approvals name <span class=\"mono\">%s</span> directly in 1 place." .Ref}}{{else}}{{th "Rules, tag owners or approvals name <span class=\"mono\">%s</span> directly in %s places." .Ref .Uses}}{{end}}{{else}}{{th "No rule names <span class=\"mono\">%s</span> directly." .Ref}}{{end}} {{th "From the saved policy; <a href=\"/policy/groups\">change groups</a>."}}</p>
 </section>
 {{- end}}
@@ -42,12 +45,20 @@
 <div class="panel-grid">
   <section class="panel" aria-labelledby="h-rename">
     <h2 id="h-rename">{{t "Rename"}}</h2>
-    <p class="panel-help">{{th "Policies refer to users as <span class=\"mono\">name@</span>."}}{{if or .Groups .Uses}} {{th "<strong>This user is in the policy:</strong> after renaming, change <span class=\"mono\">%s</span> there too, or the entries match nobody." .Ref}}{{else}} {{t "Update the policy after renaming."}}{{end}}</p>
-    <form method="post" action="/users/{{.User.ID}}" class="inline-form" hx-disabled-elt="find button">
+    <p class="panel-help">{{th "Policies refer to users as <span class=\"mono\">name@</span>."}}{{if not (or .Groups .Uses)}} {{t "Update the policy after renaming."}}{{end}}</p>
+    <form method="post" action="/users/{{.User.ID}}" hx-disabled-elt="find button">
       <input type="hidden" name="op" value="rename">
-      <label class="visually-hidden" for="name">{{t "New name"}}</label>
-      <input class="form-control{{if eq .Section "rename"}} is-invalid{{end}}" id="name" name="name" value="{{.NameInput}}" required maxlength="100" autocomplete="off" spellcheck="false">
-      <button class="btn btn-primary" type="submit">{{t "Rename"}}</button>
+      <div class="inline-form">
+        <label class="visually-hidden" for="name">{{t "New name"}}</label>
+        <input class="form-control{{if eq .Section "rename"}} is-invalid{{end}}" id="name" name="name" value="{{.NameInput}}" required maxlength="100" autocomplete="off" spellcheck="false">
+        <button class="btn btn-primary" type="submit">{{t "Rename"}}</button>
+      </div>
+      {{- if or .Groups .Uses}}
+      <div class="form-check mt-2">
+        <input class="form-check-input" type="checkbox" id="rename-policy" name="policy" value="1" checked>
+        <label class="form-check-label" for="rename-policy">{{th "Also change <span class=\"mono\">%s</span> in the policy (as an unsaved change to review)" .Ref}}</label>
+      </div>
+      {{- end}}
     </form>
   </section>
 

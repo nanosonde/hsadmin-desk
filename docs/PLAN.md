@@ -371,9 +371,6 @@ series and Go version changes read from the previous release's
   line marking, check/review/save, edit-after-review, history and restore.
 
 **Open:**
-- No warning when leaving the editor with unsaved changes (boosted
-  navigation does not fire `beforeunload`).
-- CodeMirror's token colours are not adapted to dark mode yet (phase 4).
 - The lock cannot catch a change made between our check and our PUT
   (no compare-and-set in the API).
 
@@ -441,12 +438,7 @@ series and Go version changes read from the previous release's
   rebased: the review shows that saving would undo the other change, and the
   user discards and redoes. Replaying the recorded changes would need them
   stored as operations with a check of the entries they touched.
-- The draft lives in memory: quitting the program loses unsaved changes.
 - `grants`, `nodeAttrs` and `tests` are edited only as text.
-- Renaming a user does not offer to rename `name@` in the policy (the
-  user page reminds of it; the warnings show the stale name).
-- Still from 3a: no warning when leaving the text editor with unsaved
-  edits; CodeMirror colours in dark mode (phase 4).
 
 ## Phase 4: status (2026-12-05, sixth session)
 
@@ -521,4 +513,18 @@ phase 3b is `hsadmin-desk-20261205-138b2fc`, built from the branch
   and a restore.
 - Decided: target only the latest stable headscale (0.29.8). Phase 5 (0.30)
   waits until 0.30 is released and the user asks for it.
+- The structured editor's draft is kept in `policy-draft.json` (0600, in
+  the config directory; `draftfile.go`): written on every change, removed
+  on save or discard, loaded at start. Change descriptions are stored as
+  message plus typed arguments (`%d` needs an int after JSON).
+- Renaming a user offers (checkbox, on by default when the saved policy
+  names the user) to rename `name@` in the policy too:
+  `policy.Doc.RenameUser` changes every reference, `old@:22` included, as
+  one draft change ("Renamed user %s to %s"), checked by headscale and
+  saved through the usual review. If that fails (e.g. file mode), the user
+  is still renamed and the page says why the policy is not. The user page
+  links to the review while the draft has changes.
+- File-mode hints also name headscale-os's `headscale-os-policy-to-db`.
+- Open points of phases 3a and 3b that phase 4 had already solved
+  (leave warning, dark CodeMirror) are removed from their lists.
 

@@ -110,6 +110,11 @@ func New(o Options) (*Server, error) {
 	if cfg, err := config.Load(o.ConfigDir); err == nil {
 		s.settings = settingsFrom(cfg)
 	}
+	if d, err := s.loadDraft(); err != nil {
+		s.log.Warn("policy draft not restored", "err", err)
+	} else {
+		s.draft = d
+	}
 	if err := s.parseTemplates(); err != nil {
 		return nil, err
 	}

@@ -4,9 +4,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nanosonde/hsadmin-desk/internal/i18n"
 )
 
 const familyPolicy = `{
@@ -109,6 +114,22 @@ func TestPolicyTabsEditReviewSave(t *testing.T) {
 		t.Error("rule not moved")
 	}
 
+	// The draft survives a restart, its descriptions still translatable.
+	s2, err := New(Options{ListenAddr: testAddr, ConfigDir: e.dir, Secrets: e.store, Poller: e.poller, HTTPClient: e.hs.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, got := e.s.currentDraft(), s2.draft // s2 is not connected: currentDraft needs the server
+	if got == nil || got.text != want.text || got.base != want.base || got.baseText != want.baseText {
+		t.Fatalf("draft after restart: %+v", got)
+	}
+	if a, b := changeTexts(i18n.DE, want.changes), changeTexts(i18n.DE, got.changes); !slices.Equal(a, b) || !slices.Contains(b, "Regel 2 nach oben verschoben") {
+		t.Fatalf("changes after restart:\n%q\n%q", a, b)
+	}
+	if fi, err := os.Stat(filepath.Join(e.dir, draftFile)); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("draft file: %v %v", fi, err)
+	}
+
 	w = e.get(c, "/policy?review=1")
 	checkPage(t, "review draft", w, http.StatusOK, "Changes to save", `name="draft" value="1"`, `value="save"`, "Renamed group group:kids to group:children")
 	base, reviewed := fields(t, w)
@@ -120,6 +141,9 @@ func TestPolicyTabsEditReviewSave(t *testing.T) {
 	}
 	if e.s.currentDraft() != nil {
 		t.Fatal("draft kept after saving it")
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, draftFile)); !os.IsNotExist(err) {
+		t.Errorf("draft file kept after saving: %v", err)
 	}
 	w = e.get(c, "/policy/rules")
 	if strings.Contains(w.Body.String(), "unsaved change") {
@@ -200,6 +224,41 @@ func TestPolicyOnMachineAndUserPages(t *testing.T) {
 	if strings.Contains(w.Body.String(), `data-value="tag:server"`) {
 		t.Error("offers a tag the machine already has")
 	}
-	checkPage(t, "anna", e.get(c, "/users/1"), http.StatusOK, "In the policy", `href="/policy/groups?edit=group%3aadmins"`, "in 1 place", "This user is in the policy")
-	checkPage(t, "bob", e.get(c, "/users/2"), http.StatusOK, "Not in any group.", "No rule names")
+	const offer = `name="policy" value="1" checked`
+	checkPage(t, "anna", e.get(c, "/users/1"), http.StatusOK, "In the policy", `href="/policy/groups?edit=group%3aadmins"`, "in 1 place", offer)
+	w = e.get(c, "/users/2")
+	checkPage(t, "bob", w, http.StatusOK, "Not in any group.", "No rule names", "Update the policy after renaming.")
+	if strings.Contains(w.Body.String(), offer) {
+		t.Error("offers to change the policy for a user it does not name")
+	}
+
+	// Renaming anna also renames anna@ in the policy, as a draft change.
+	w = e.post(c, "/users/1", url.Values{"op": {"rename"}, "name": {"hanna"}, "policy": {"1"}})
+	checkRedirect(t, "rename with policy", w, "/users/1?done=user-renamed-policy")
+	d := e.s.currentDraft()
+	if d == nil || strings.Contains(d.text, `"anna@"`) || strings.Count(d.text, `"hanna@"`) != 2 || !strings.Contains(d.text, "// the boss") {
+		t.Fatalf("draft after rename: %+v", d)
+	}
+	if got := changeTexts(i18n.EN, d.changes); !slices.Equal(got, []string{"Renamed user anna@ to hanna@"}) {
+		t.Errorf("changes: %q", got)
+	}
+	if e.hs.policy().text == d.text {
+		t.Error("the rename was saved without a review")
+	}
+	checkPage(t, "unsaved link", e.get(c, "/users/1?done=user-renamed-policy"), http.StatusOK, "review and save the policy", "The policy has 1 unsaved change.", `href="/policy?review=1"`)
+
+	// Without the box, or for a user the policy does not name, only the user changes.
+	checkRedirect(t, "rename without policy", e.post(c, "/users/1", url.Values{"op": {"rename"}, "name": {"hanna2"}}), "/users/1?done=user-renamed")
+	checkRedirect(t, "rename bob", e.post(c, "/users/2", url.Values{"op": {"rename"}, "name": {"robert"}, "policy": {"1"}}), "/users/2?done=user-renamed")
+	if e.s.currentDraft().text != d.text {
+		t.Error("draft changed by a rename that should not touch the policy")
+	}
+
+	// File mode: the user is renamed, the page explains why the policy is not.
+	e.s.setDraft(nil)
+	e.hs.mu.Lock()
+	e.hs.pol.file = true
+	e.hs.mu.Unlock()
+	w = e.post(c, "/users/1", url.Values{"op": {"rename"}, "name": {"hanna"}, "policy": {"1"}})
+	checkPage(t, "rename in file mode", w, http.StatusOK, "User renamed, but the policy could not be changed", "policy.mode: file")
 }

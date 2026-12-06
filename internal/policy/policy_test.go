@@ -691,3 +691,33 @@ func TestRandomEditsKeepMeaning(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameUser(t *testing.T) {
+	const in = `{
+  "groups": {"group:kids": ["anna@", "annabelle@"]}, // anna@ is one of them
+  "tagOwners": {"tag:pc": ["anna@"]},
+  "acls": [
+    {"action": "accept", "src": ["anna@"], "dst": ["anna@:22", "anna@example.com:*"]},
+  ],
+}`
+	d, err := Parse(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := d.RenameUser("anna@", "hanna@"); n != 4 {
+		t.Errorf("renamed %d references, want 4", n)
+	}
+	want := `{
+  "groups": {"group:kids": ["hanna@", "annabelle@"]}, // anna@ is one of them
+  "tagOwners": {"tag:pc": ["hanna@"]},
+  "acls": [
+    {"action": "accept", "src": ["hanna@"], "dst": ["hanna@:22", "anna@example.com:*"]},
+  ],
+}`
+	if got := d.String(); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if n := d.RenameUser("nobody@", "x@"); n != 0 || d.String() != want {
+		t.Errorf("renaming an unused user changed %d references", n)
+	}
+}

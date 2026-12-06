@@ -31,6 +31,7 @@ var notices = map[string]string{
 	"registered":             i18n.M("Device registered."),
 	"user-created":           i18n.M("User created."),
 	"user-renamed":           i18n.M("User renamed."),
+	"user-renamed-policy":    i18n.M("User renamed. The policy's entries are changed too, but not saved yet: review and save the policy."),
 	"user-deleted":           i18n.M("User deleted."),
 	"key-expired":            i18n.M("Pre-auth key expired."),
 	"key-deleted":            i18n.M("Pre-auth key deleted."),

@@ -42,6 +42,8 @@ type userView struct {
 	Ref        string
 	Groups     []string
 	Uses       int
+	// Unsaved counts the policy draft's changes.
+	Unsaved int
 }
 
 func (s *Server) userRows(users []headscale.User, snap live.Snapshot, l i18n.Lang) []userRow {
@@ -150,6 +152,9 @@ func (s *Server) loadUser(r *http.Request, c *headscale.Client, id string) (user
 		}
 	}
 	if v.Found {
+		if d := s.currentDraft(); d != nil {
+			v.Unsaved = len(d.changes)
+		}
 		if d := s.savedPolicy(r, c); d != nil {
 			v.PolicyRead = true
 			v.Ref = userRef(v.User.Name)
@@ -248,7 +253,20 @@ func (s *Server) handleUserAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.refreshed(ctx) // machine rows show the user name
-		redirectDone(w, r, "/users/"+id, "user-renamed")
+		done := "user-renamed"
+		if r.PostFormValue("policy") == "1" {
+			changed, err := s.renameUserInPolicy(r, c, userRef(v.User.Name), userRef(name))
+			switch {
+			case err != nil:
+				// The user is renamed; only the policy is left as it was.
+				v.User.Name, v.NameInput = name, name
+				s.renderUser(w, r, v, "", l.T("User renamed, but the policy could not be changed: %s Change it on the policy pages.", explainPolicy(l, err)))
+				return
+			case changed:
+				done = "user-renamed-policy"
+			}
+		}
+		redirectDone(w, r, "/users/"+id, done)
 	case "delete":
 		if strings.TrimSpace(r.PostFormValue("confirm")) != v.User.Name {
 			fail(l.T("Type the user's name, %s, to confirm.", v.User.Name))

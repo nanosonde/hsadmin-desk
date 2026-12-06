@@ -86,6 +86,13 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
   or lives longer. The header's expiry warning links there.
 - Machine list: filter **Expiring** shows machines whose key has expired or
   expires within 14 days; the counts link to it.
+- Unsaved changes made on the structured policy pages survive quitting the
+  program (kept in `policy-draft.json` in the config directory).
+- Renaming a user can change the user's `name@` entries in the policy too,
+  as an unsaved change to review and save; the user page links to the
+  review while there are unsaved policy changes.
+- When headscale reads the policy from a file, the hint also names
+  `headscale-os-policy-to-db` for headscale-os appliances.
 - Leaving the policy text editor with unsaved edits asks first, also after
   **Check** or **Review changes**, and after loading a version from the
   history.

@@ -20,7 +20,8 @@ import (
 
 // The structured policy editor. Each tab shows one section of the policy;
 // a change made there is applied to a draft with internal/policy (which
-// keeps comments and layout), checked by headscale, and kept in memory.
+// keeps comments and layout), checked by headscale, and kept in memory and
+// in policy-draft.json (draftfile.go), so it survives a restart.
 // The draft is then reviewed and saved through the text editor's flow
 // (diff, lock, history), so there is one way a policy gets saved.
 
@@ -219,10 +220,14 @@ func (s *Server) DraftText() string {
 	return ""
 }
 
+// setDraft replaces the draft and keeps it on disk. Callers hold draftMu.
 func (s *Server) setDraft(d *policyDraft) {
 	s.mu.Lock()
 	s.draft = d
 	s.mu.Unlock()
+	if err := s.storeDraft(d); err != nil {
+		s.log.Error("policy draft", "err", err)
+	}
 }
 
 func (s *Server) loadPolicyState(r *http.Request, c *headscale.Client) (policyState, error) {
@@ -1021,6 +1026,13 @@ func (s *Server) handlePolicyTabAction(w http.ResponseWriter, r *http.Request) {
 		s.renderPolicyTab(w, r, v, "", explainPolicy(l, err))
 		return
 	}
+	redirectDone(w, r, "/policy/"+tab, s.addToDraft(st, next, desc))
+}
+
+// addToDraft records a checked change, next being the whole new text, and
+// returns the notice: "draft", or "draft-undone" when the draft is back to
+// the saved policy. Callers hold draftMu.
+func (s *Server) addToDraft(st policyState, next string, desc *i18n.Error) string {
 	draft := st.draft
 	if draft == nil {
 		draft = &policyDraft{server: s.configuredServer().String(), base: st.base, baseText: st.cur.Text}
@@ -1032,7 +1044,40 @@ func (s *Server) handlePolicyTabAction(w http.ResponseWriter, r *http.Request) {
 		draft, done = nil, "draft-undone"
 	}
 	s.setDraft(draft)
-	redirectDone(w, r, "/policy/"+tab, done)
+	return done
+}
+
+// renameUserInPolicy adds a change to the draft that renames the user
+// reference old to name everywhere in the policy. It returns false when
+// the policy does not name old (or there is no policy).
+func (s *Server) renameUserInPolicy(r *http.Request, c *headscale.Client, old, name string) (bool, error) {
+	s.draftMu.Lock()
+	defer s.draftMu.Unlock()
+	st, err := s.loadPolicyState(r, c)
+	if err != nil {
+		return false, err
+	}
+	if !st.exists {
+		return false, nil
+	}
+	if st.fileMode() {
+		return false, errFileMode
+	}
+	d, err := policy.Parse(st.text)
+	if err != nil {
+		return false, err
+	}
+	if d.RenameUser(old, name) == 0 {
+		return false, nil
+	}
+	next := d.String()
+	ctx, cancel := actionCtx(r)
+	defer cancel()
+	if err := c.CheckPolicy(ctx, next); err != nil {
+		return false, err
+	}
+	s.addToDraft(st, next, i18n.Msg("Renamed user %s to %s", old, name))
+	return true, nil
 }
 
 // handleDraft discards the draft.

@@ -494,6 +494,17 @@ func (d *Doc) rename(old, name string) {
 	})
 }
 
+// RenameUser changes every reference to the user old ("anna@") into name
+// ("bob@"), in groups, rules, tag owners and approvers alike, and returns
+// how many it changed. Comments and layout stay.
+func (d *Doc) RenameUser(old, name string) int {
+	n := d.Uses(old)
+	if n > 0 && old != name {
+		d.rename(old, name)
+	}
+	return n
+}
+
 // setNamed adds or changes the entry old (empty: add) of a map section to
 // name with value set by fill. References follow a rename when refs is set.
 func (d *Doc) setNamed(section, kind, old, name string, refs bool, fill func(o *hujson.Object, key string)) error {
